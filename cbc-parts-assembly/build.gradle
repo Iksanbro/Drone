@@ -74,6 +74,13 @@ neoForge {
             systemProperty 'cbcparts.clientTest', 'true'
             programArguments.addAll('--width', '1280', '--height', '720')
         }
+        // renders items and blocks of the game into PNGs for mod-icons/draw_icons.py; use under Xvfb
+        iconRender {
+            client()
+            sourceSet = sourceSets.gametest
+            systemProperty 'cbcparts.renderIcons', file('../mod-icons/renders').absolutePath
+            programArguments.addAll('--width', '1280', '--height', '720')
+        }
         gameTestServer {
             type = 'gameTestServer'
             sourceSet = sourceSets.gametest

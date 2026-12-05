@@ -32,3 +32,7 @@ Third-party notices
   Create's own textures by a vanilla "paletted_permutations" atlas source, with
   this mod's colour palettes (assets/smartlogistics/textures/palette). Create's
   assets are All Rights Reserved by The Create Team.
+
+The icon (icon.png) shows the smart frogport as the game renders it. Its model
+and textures come from Create's frogport (assets All Rights Reserved by The
+Create Team); the picture is not used by the mod itself.

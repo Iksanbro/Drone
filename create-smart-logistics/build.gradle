@@ -59,6 +59,13 @@ neoForge {
             systemProperty 'smartlogistics.clientTest', 'true'
             programArguments.addAll('--width', '1280', '--height', '720')
         }
+        // renders the smart frogport into a PNG for mod-icons/draw_icons.py; use under Xvfb
+        iconRender {
+            client()
+            sourceSet = sourceSets.gametest
+            systemProperty 'smartlogistics.renderIcons', file('../mod-icons/renders').absolutePath
+            programArguments.addAll('--width', '1280', '--height', '720')
+        }
         gameTestServer {
             type = 'gameTestServer'
             sourceSet = sourceSets.gametest
