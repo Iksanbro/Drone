@@ -4,13 +4,13 @@
 
 - **Create: Smart Logistics** — умный кваквапорт.
 - **CBC Parts Assembly** — автопушка CBC (казённик, пружина отката, стволы), на которую указывает стрелка от гаечного ключа Create.
-- **CBC Interception** — ракета CBC Enchanced Shells в момент взрыва.
-- **Weather Physics Sable Fix** — торнадо с иконки Weather Physics (автор Killey, MIT; `sources/weather_physics_tornado.png`: дирижабль убран, скрытые им части воронки достроены) и гаечный ключ.
+- **CBC Interception** — ракета CBC Enchanced Shells (обтекатель, боеголовка, фюзеляж), разрывающаяся посередине: огненный шар из клубов, дым, искры, обломки.
+- **Weather Physics Sable Fix** — торнадо с иконки Weather Physics (автор Killey, MIT; `sources/weather_physics_icon.png`: дирижабль убран, закрытая им часть воронки восстановлена — каждая строка воронки растянута на полную ширину плавного силуэта) и гаечный ключ.
 
 Картинки предметов в `renders/` рендерит сама игра, с их собственными моделями и текстурами, на прозрачном фоне (`IconRender` в тестах модов):
 
 ```bash
-cd cbc-parts-assembly && xvfb-run -a ./gradlew runIconRender -PwithEnhancedShells   # ключ Create, автопушка, ракеты
+cd cbc-parts-assembly && xvfb-run -a ./gradlew runIconRender -PwithEnhancedShells   # ключ Create, автопушка, ракета
 cd create-smart-logistics && xvfb-run -a ./gradlew runIconRender                    # умный кваквапорт
 ```
 

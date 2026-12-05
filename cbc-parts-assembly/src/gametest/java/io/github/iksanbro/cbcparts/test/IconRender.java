@@ -85,6 +85,12 @@ public final class IconRender {
                     item(out.resolve("heavy_missile.png"), "cbc_enhanced_shells:heavy_missile_mk5", 0);
                     item(out.resolve("small_missile.png"), "cbc_enhanced_shells:small_missile_he_mk5", 0);
                     autocannon(out.resolve("autocannon.png"));
+                    // the rocket of CBC Enchanced Shells, top to bottom: nose cone, payload shell, fuselage;
+                    // in two pieces so the icon can show it bursting in the middle
+                    stack(out.resolve("rocket_top.png"), 4.2f,
+                            "cbc_enhanced_shells:he_shell_mk5[facing=up]", "cbc_enhanced_shells:nose_cone_steel[facing=up]");
+                    stack(out.resolve("rocket_bottom.png"), 4.2f,
+                            "cbc_enhanced_shells:rocket_fuselage[axis=y]", "cbc_enhanced_shells:rocket_fuselage[axis=y]");
                     log("done");
                     mc.stop();
                     step = 3;
@@ -141,6 +147,31 @@ public final class IconRender {
                 pose.pushPose();
                 pose.translate(i, 0, 0);
                 mc.getBlockRenderer().renderSingleBlock(state, pose, buffers, 0xF000F0, OverlayTexture.NO_OVERLAY);
+                pose.popPose();
+            }
+            buffers.endBatch();
+            pose.popPose();
+        });
+    }
+
+    /** Blocks stacked upwards (first at the bottom), in the inventory view. */
+    static void stack(Path file, float blocksAcross, String... blocks) {
+        render(file, g -> {
+            Minecraft mc = Minecraft.getInstance();
+            PoseStack pose = g.pose();
+            pose.pushPose();
+            pose.translate(SIZE / 2f, SIZE / 2f, 0);
+            float k = SIZE / blocksAcross;
+            pose.scale(k, -k, k);
+            pose.mulPose(Axis.XP.rotationDegrees(30));
+            pose.mulPose(Axis.YP.rotationDegrees(225));
+            pose.translate(-0.5f, -blocks.length / 2f, -0.5f);
+            Lighting.setupFor3DItems();
+            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+            for (int i = 0; i < blocks.length; i++) {
+                pose.pushPose();
+                pose.translate(0, i, 0);
+                mc.getBlockRenderer().renderSingleBlock(parse(blocks[i]), pose, buffers, 0xF000F0, OverlayTexture.NO_OVERLAY);
                 pose.popPose();
             }
             buffers.endBatch();

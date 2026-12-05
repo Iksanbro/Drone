@@ -141,6 +141,107 @@ def explosion(r: float) -> Image.Image:
     return img.resize((n // k, n // k), Image.LANCZOS)
 
 
+def fbm(n: int, seed: int, octaves=(4, 8, 16, 32, 64)) -> np.ndarray:
+    """Smooth value noise, 0..1, n x n."""
+    rng = np.random.default_rng(seed)
+    total = np.zeros((n, n))
+    amp, norm = 1.0, 0.0
+    for o in octaves:
+        g = Image.fromarray((rng.random((o, o)) * 255).astype(np.uint8))
+        total += np.asarray(g.resize((n, n), Image.BICUBIC), dtype=np.float64) / 255 * amp
+        norm += amp
+        amp *= 0.55
+    return total / norm
+
+
+def billows(n, c, r, count, spread, size_range, seed):
+    """A union of round puffs: returns (field 0..1, highlight 0..1). field is 1 at a puff's centre."""
+    rnd = random.Random(seed)
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float64)
+    field = np.zeros((n, n))
+    hl = np.zeros((n, n))
+    for i in range(count):
+        a = rnd.uniform(0, 2 * math.pi)
+        dist = r * spread * math.sqrt(rnd.random())
+        px_, py_ = c + math.cos(a) * dist, c + math.sin(a) * dist
+        pr = r * rnd.uniform(*size_range)
+        dd = np.hypot(xx - px_, yy - py_) / pr
+        v = np.clip(1 - dd, 0, 1)
+        # light from the upper left of every puff
+        h = np.clip(1 - np.hypot(xx - (px_ - pr * 0.3), yy - (py_ - pr * 0.35)) / (pr * 0.75), 0, 1)
+        newer = v > field
+        hl = np.where(newer, h, hl)
+        field = np.maximum(field, v)
+    return field, hl
+
+
+def fireball(r: float, seed=3) -> Image.Image:
+    """An explosion: billowing fire puffs (white-hot core, yellow, orange, red), dark smoke puffs around
+    it, flying sparks and a faint shock ring. r = radius of the fire in pixels."""
+    n = int(r * 4.2)
+    c = n / 2
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float64)
+    d = np.hypot(xx - c, yy - c) / r
+
+    # smoke behind
+    sf, sh = billows(n, c, r, 16, 1.05, (0.32, 0.5), seed + 11)
+    smoke = np.zeros((n, n, 4))
+    shade_ = 0.62 + 0.55 * sh
+    smoke[..., :3] = np.array([98, 94, 100])[None, None] * shade_[..., None]
+    smoke[..., 3] = np.clip(sf / 0.06, 0, 1) * 245
+    # outline of the smoke puffs
+    s_out = np.clip(sf / 0.02, 0, 1) - np.clip((sf - 0.06) / 0.02, 0, 1)
+    smoke[..., :3] = smoke[..., :3] * (1 - 0.55 * np.clip(s_out, 0, 1)[..., None])
+
+    # fire puffs
+    ff, fh = billows(n, c, r, 22, 0.62, (0.3, 0.52), seed)
+    heat = np.clip(ff * 0.95 + (1 - np.clip(d, 0, 1)) * 0.42, 0, 1.6)         # hotter in the middle
+    stops = [(0.0, (150, 36, 22)), (0.18, (214, 66, 28)), (0.4, (248, 132, 38)), (0.65, (255, 198, 78)),
+             (0.9, (255, 242, 160)), (1.2, (255, 255, 240))]
+    col = np.zeros((n, n, 3)) + np.array(stops[0][1])
+    for (a0, c0), (a1, c1) in zip(stops[:-1], stops[1:]):
+        t = np.clip((heat - a0) / (a1 - a0), 0, 1)[..., None]
+        sel = (heat >= a0)[..., None]
+        col = np.where(sel, np.array(c0) * (1 - t) + np.array(c1) * t, col)
+    col = col * (0.82 + 0.3 * fh[..., None])
+    f_alpha = np.clip(ff / 0.05, 0, 1)
+    f_edge = np.clip(ff / 0.025, 0, 1) - np.clip((ff - 0.05) / 0.025, 0, 1)
+    col = col * (1 - 0.45 * np.clip(f_edge, 0, 1)[..., None])
+    fire = np.zeros((n, n, 4))
+    fire[..., :3] = col
+    fire[..., 3] = f_alpha * 255
+
+    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    glow = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([c - r * 1.5, c - r * 1.5, c + r * 1.5, c + r * 1.5], fill=(255, 160, 60, 140))
+    out = Image.alpha_composite(out, glow.filter(ImageFilter.GaussianBlur(r * 0.35)))
+    ring = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    rr = r * 1.7
+    ImageDraw.Draw(ring).ellipse([c - rr, c - rr, c + rr, c + rr], outline=(255, 250, 230, 110), width=max(2, int(r * 0.04)))
+    out = Image.alpha_composite(out, ring.filter(ImageFilter.GaussianBlur(r * 0.025)))
+    out = Image.alpha_composite(out, Image.fromarray(np.clip(smoke, 0, 255).astype(np.uint8), "RGBA"))
+    # sparks
+    k = 4
+    sp = Image.new("RGBA", (n * k, n * k), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sp)
+    rnd = random.Random(seed)
+    for i in range(16):
+        a = 2 * math.pi * i / 16 + rnd.uniform(-0.15, 0.15)
+        r0, r1 = r * rnd.uniform(0.8, 1.0), r * rnd.uniform(1.45, 1.95)
+        for j in range(8):
+            t0, t1 = j / 8, (j + 1) / 8
+            ra, rb = r0 + (r1 - r0) * t0, r0 + (r1 - r0) * t1
+            wdt = max(1, int((1 - t0) * r * 0.05 * k))
+            colr = (255, int(250 - 80 * t0), int(190 - 160 * t0), int(255 * (1 - t0 * 0.6)))
+            sd.line([((c + math.cos(a) * ra) * k, (c + math.sin(a) * ra) * k),
+                     ((c + math.cos(a) * rb) * k, (c + math.sin(a) * rb) * k)], fill=colr, width=wdt)
+    out = Image.alpha_composite(out, sp.resize((n, n), Image.LANCZOS))
+    out = Image.alpha_composite(out, Image.fromarray(np.clip(fire, 0, 255).astype(np.uint8), "RGBA"))
+    core = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    ImageDraw.Draw(core).ellipse([c - r * 0.38, c - r * 0.38, c + r * 0.38, c + r * 0.38], fill=(255, 255, 240, 150))
+    return Image.alpha_composite(out, core.filter(ImageFilter.GaussianBlur(r * 0.14)))
+
+
 def smoke_puff(r: float, shade_=1.0) -> Image.Image:
     k = 4
     n = int(r * 3.0 * k)
@@ -259,6 +360,97 @@ def cartoon_wrench(length: float, width: float, angle_deg: float) -> Image.Image
 
 
 # =============================================================================================
+# the tornado of the Weather Physics icon (sources/weather_physics_icon.png, by Killey, MIT)
+
+def tornado_from_icon(path):
+    """The tornado of the Weather Physics icon without the airship. The airship hid the left part of the
+    funnel: each row of the funnel is rebuilt by stretching its visible part over the funnel's full width
+    (a smooth outline narrowing downwards), with the left edge shaded like the right one."""
+    src = np.array(Image.open(path).convert("RGBA")).astype(float)
+    h, w, _ = src.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.hypot(xx - 299.5, yy - 299.5)
+    rgb = src[..., :3]
+    blue = (rgb[..., 2] - rgb[..., 0] > 85) & (rgb[..., 2] > 200)
+    ring = (rgb.min(axis=-1) > 215) & (r > 270)
+
+    def poly(pts):
+        m = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(m).polygon(pts, fill=255)
+        return np.array(m) > 0
+
+    airship = poly([(0, 330), (30, 300), (70, 262), (150, 240), (250, 235), (345, 255), (370, 300), (362, 372),
+                    (320, 420), (330, 455), (420, 462), (425, 505), (345, 522), (330, 560), (300, 600), (0, 600)])
+    vis = (r < 280) & ~blue & ~ring & ~airship
+    vis = np.array(Image.fromarray((vis * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(5))) > 0
+    out = src.copy()
+    alpha = vis.astype(float)
+
+    y_top, y_bot = 248, 578
+    # the funnel body per row: the longest run of tornado pixels (not the swirl hooks)
+    body = {}
+    for y in range(y_top, y_bot):
+        row = np.nonzero(vis[y])[0]
+        if len(row) == 0:
+            continue
+        runs, start = [], row[0]
+        for a_, b_ in zip(row[:-1], row[1:]):
+            if b_ != a_ + 1:
+                runs.append((start, a_))
+                start = b_
+        runs.append((start, row[-1]))
+        body[y] = max(runs, key=lambda ab: ab[1] - ab[0])
+    ys = sorted(body)
+    right = np.array([body[y][1] for y in ys], dtype=float)
+    # smooth the right edge over the rows, so the rebuilt left edge follows a smooth curve
+    k = 9
+    smooth = np.array([np.median(right[max(0, i - k):i + k + 1]) for i in range(len(right))])
+    rebuilt = np.zeros((h, w), dtype=bool)
+    # the rebuilt left edge: full width from the smoothed right edge, never right of what is visible,
+    # then smoothed again so it has no steps
+    lefts = []
+    for i, y in enumerate(ys):
+        t = (y - y_top) / (y_bot - y_top)
+        width = 250 * (1 - t) + 128 * t                      # full funnel width, narrowing downwards
+        lefts.append(min(smooth[i] - width, body[y][0]))
+    lefts = np.array(lefts)
+    lefts = np.array([lefts[max(0, i - 4):i + 5].min() for i in range(len(lefts))])
+    lefts = np.array([lefts[max(0, i - 6):i + 7].mean() for i in range(len(lefts))])
+    for i, y in enumerate(ys):
+        x0, x1 = body[y]
+        L = int(round(min(lefts[i] + 3 * math.sin(y / 15.0), x0)))
+        seg = src[y, x0:x1 + 1, :3]
+        n = x1 + 1 - L
+        idx = np.linspace(0, len(seg) - 1, n)
+        out[y, L:x1 + 1, :3] = seg[np.round(idx).astype(int)]
+        alpha[y, L:x1 + 1] = 1
+        rebuilt[y, L:x0 + 1] = True
+        for kk in range(10):                                 # darker just inside the left edge
+            if L + kk < w:
+                out[y, L + kk, :3] *= 0.72 + 0.028 * kk
+        for kk in range(1, 14):                              # blue rim outside, as on the right side
+            x = L - kk
+            if x >= 0 and alpha[y, x] < 0.5:
+                f = 1 - kk / 14
+                out[y, x, :3] = np.array([66, 84, 140]) * f + np.array([110, 140, 225]) * (1 - f)
+                alpha[y, x] = f
+                rebuilt[y, x] = True
+    # soften the stretched rows a little in the vertical direction
+    blurred = np.array(Image.fromarray(np.clip(out[..., :3], 0, 255).astype(np.uint8)).filter(
+        ImageFilter.BoxBlur(0)).filter(ImageFilter.GaussianBlur(1.4))).astype(float)
+    vert = out[..., :3].copy()
+    for dy in (-2, -1, 1, 2):
+        vert += np.roll(out[..., :3], dy, axis=0)
+    vert /= 5
+    out[..., :3] = np.where(rebuilt[..., None], vert, out[..., :3])
+    # the cloud's base under the old airship: smooth the cut into a soft wavy underside
+    a = Image.fromarray((np.clip(alpha, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))
+    img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+    img.putalpha(a)
+    return img
+
+
+# =============================================================================================
 # icons
 
 def icon_logistics():
@@ -279,23 +471,26 @@ def icon_parts():
 
 
 def icon_interception():
-    behind = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    for (x, y, r, sh) in ((0.64, 0.24, 95, 1.0), (0.80, 0.42, 80, 0.92), (0.47, 0.30, 70, 0.95), (0.70, 0.56, 60, 0.85)):
-        at(behind, smoke_puff(r, sh), SIZE * x, SIZE * y)
+    """The rocket of CBC Enchanced Shells bursting apart in the middle."""
+    tilt = -38                                       # nose up and to the right
+    top = item("rocket_top", height=300, angle=tilt - 9)
+    bottom = item("rocket_bottom", height=300, angle=tilt + 8)
+    ax, ay = math.cos(math.radians(-90 - tilt)), math.sin(math.radians(-90 - tilt))   # along the rocket, up
+    cx, cy = SIZE * 0.5, SIZE * 0.5
     layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    missile = item("heavy_missile", width=700, flip=True, angle=33)
-    at(layer, soft_shadow(missile), SIZE * 0.47, SIZE * 0.57)
+    at(layer, soft_shadow(bottom), cx - ax * 215, cy - ay * 215)
+    at(layer, soft_shadow(top), cx + ax * 215, cy + ay * 215)
     over = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    for (x, y, w, h, a, col) in ((0.84, 0.25, 46, 22, 30, (170, 30, 30)), (0.86, 0.48, 38, 18, -40, (80, 84, 92)),
-                                 (0.55, 0.16, 34, 16, 70, (200, 120, 60)), (0.48, 0.42, 30, 14, -15, (170, 30, 30)),
-                                 (0.92, 0.36, 26, 12, 10, (60, 62, 70))):
+    for (x, y, w, h, a, col) in ((0.30, 0.33, 40, 20, 30, (70, 72, 80)), (0.73, 0.70, 36, 16, -40, (200, 60, 30)),
+                                 (0.66, 0.24, 30, 14, 70, (214, 176, 40)), (0.24, 0.62, 28, 14, -15, (70, 72, 80)),
+                                 (0.80, 0.50, 24, 12, 10, (60, 62, 70)), (0.45, 0.80, 26, 12, 50, (214, 176, 40))):
         at(over, debris(w, h, a, col), SIZE * x, SIZE * y)
-    at(over, explosion(190), SIZE * 0.69, SIZE * 0.36)
-    return layer, [behind], [over]
+    at(over, fireball(175), cx, cy)
+    return layer, [], [over]
 
 
 def icon_weather():
-    tornado_img = Image.open(os.path.join(HERE, "sources", "weather_physics_tornado.png")).convert("RGBA")
+    tornado_img = tornado_from_icon(os.path.join(HERE, "sources", "weather_physics_icon.png"))
     scale = (118.0 / 256 * SIZE) / 285.0
     t = tornado_img.resize((int(600 * scale), int(600 * scale)), Image.LANCZOS)
     layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
