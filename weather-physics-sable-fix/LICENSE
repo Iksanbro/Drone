@@ -26,3 +26,6 @@ Third-party notices
 This mod contains only its own code. It patches Weather Physics (MIT) at run
 time; Weather Physics, Weather2 and Sable are not included and keep their own
 licenses.
+
+The tornado in this mod's icon (icon.png) is taken from the icon of Weather
+Physics by Killey (MIT License), with the airship removed and a wrench added.
