@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Draws the icons of the four mods: a white-ringed blue badge with a grid on a dark navy square,
-with the mod's subject rendered in 3D in the middle.
+"""Draws the icons of the mods: a round blue badge (white ring, soft glowing grid, transparent corners)
+with a pixel-art item of the mod in Minecraft's isometric inventory view.
 
-The subjects are signed distance field scenes, ray marched with numpy: lit by a key light with soft
-shadows, ambient occlusion, a blue sky reflected by the metal parts and a rim light. Rendered at twice
-the size and scaled down, so edges are smooth.
+The items are voxel models: every voxel shows its top, left and right faces, shaded like Minecraft
+shades blocks in the inventory (top 100%, left 80%, right 60%), with a dark outline around the whole
+item. All textures are drawn here, pixel by pixel.
 
-Usage: python3 mod-icons/draw_icons.py [mod ...]   (needs numpy and Pillow; about a minute per icon)
+Usage: python3 mod-icons/draw_icons.py [mod ...]   (needs numpy and Pillow, a few seconds per icon)
 Writes mod-icons/<mod>.png (1024x1024, for the CurseForge project) and each mod's
 src/main/resources/icon.png (512x512).
 """
 import math
 import os
+import random
 import sys
 
 import numpy as np
@@ -19,640 +20,503 @@ from PIL import Image, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-OUT = int(os.environ.get("ICON_SIZE", "1024"))   # icon size (ICON_SIZE=256 for a quick preview)
-SS = 2              # supersampling of the 3D render and the badge
-R = OUT * SS        # working resolution
-
+SIZE = 1024
 
 # =============================================================================================
-# colours
-
-def lin(c):
-    """sRGB 0-255 -> linear 0-1."""
-    return (np.array(c, dtype=np.float64) / 255.0) ** 2.2
+# badge, measured from the reference icon (256 px): ring 3..10, edge line, radial gradient,
+# soft grid lines through the centre every 61 px
 
 
-def srgb(x):
-    return np.clip(x, 0, 1) ** (1 / 2.2)
-
-
-# =============================================================================================
-# badge (2D, numpy)
-
-NAVY = np.array([10, 22, 42]) / 255
-BLUE_C = np.array([78, 162, 245]) / 255
-BLUE_E = np.array([12, 62, 150]) / 255
-
-
-def badge() -> Image.Image:
-    n = R
+def badge(n: int = SIZE) -> Image.Image:
+    k = n / 256
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float64)
-    c = n / 2
-    x, y = (xx - c) / c, (yy - c) / c           # -1..1
-    r = np.hypot(x, y)
-    img = np.zeros((n, n, 3))
-    # background: navy with a faint lift in the middle
-    img[:] = NAVY[None, None, :] * (1 + 0.25 * np.clip(1 - r / 1.4, 0, 1))[..., None]
+    c = (n - 1) / 2
+    dx, dy = (xx - c) / k, (yy - c) / k          # reference pixels from the centre
+    r = np.hypot(dx, dy)
+    r_out, r_in = 125.0, 118.0
 
-    r_out, r_ring_in = 0.905, 0.835
-    # outer glow of the ring
-    glow = np.exp(-((r - r_out) / 0.035) ** 2) * (r > r_out)
-    img += glow[..., None] * np.array([0.25, 0.5, 1.0]) * 0.45
+    # the cells darken from the centre to the edge (fitted to the reference: (r/118)^4)
+    q = np.clip(r / 118.0, 0, 1.2) ** 4
+    base = np.array([77, 145, 203], dtype=np.float64)[None, None] - np.array([23.6, 38.7, 49.5])[None, None] * q[..., None]
+    # soft grid lines through the centre every 61.5 px; where two cross they do not add up
+    step = 61.5
+    gx = np.abs(((dx + step / 2) % step) - step / 2)
+    gy = np.abs(((dy + step / 2) % step) - step / 2)
+    sigma = 3.3
+    line = np.maximum(np.exp(-gx ** 2 / (2 * sigma ** 2)), np.exp(-gy ** 2 / (2 * sigma ** 2)))
+    disc = base + np.array([30, 31, 27])[None, None] * line[..., None]
+    # thin darker edge just inside the white ring
+    edge = np.exp(-((r_in - r) / 1.4) ** 2) * (r <= r_in + 0.6)
+    disc = disc - np.array([14, 10, 5])[None, None] * edge[..., None]
 
-    # inner disc: radial gradient (light from the upper left), grid, vignette, sheen
-    d = np.hypot(x + 0.22, y + 0.28) / 1.25
-    t = np.clip(d, 0, 1) ** 1.3
-    disc = BLUE_C[None, None, :] * (1 - t)[..., None] + BLUE_E[None, None, :] * t[..., None]
-    step = 0.135
-    gx = np.abs(((x + 1) / step) % 1 - 0.5) * step
-    gy = np.abs(((y + 1) / step) % 1 - 0.5) * step
-    g = np.minimum(gx, gy)
-    px = 2.0 / n
-    line = np.clip(1 - (g - 0.0035) / (1.5 * px), 0, 1)
-    line_glow = np.exp(-(g / 0.012) ** 2) * 0.35
-    disc = disc + (line * 0.32 + line_glow * 0.18)[..., None] * np.array([0.75, 0.9, 1.0])
-    # finer sub grid
-    step2 = step / 4
-    g2 = np.minimum(np.abs(((x + 1) / step2) % 1 - 0.5), np.abs(((y + 1) / step2) % 1 - 0.5)) * step2
-    disc = disc + (np.clip(1 - (g2 - 0.0012) / px, 0, 1) * 0.07)[..., None]
-    # inner shadow under the ring, darker towards the edge
-    vign = np.clip((r - (r_ring_in - 0.22)) / 0.22, 0, 1) ** 2
-    disc = disc * (1 - 0.45 * vign)[..., None]
-    # glossy sheen across the upper half
-    sheen = np.clip(1 - np.hypot(x + 0.05, (y + 0.62) * 1.7) / 0.95, 0, 1) ** 2 * 0.16
-    disc = disc + sheen[..., None]
+    aa = 0.75
+    a_disc = np.clip((r_in - r) / aa + 0.5, 0, 1)
+    a_all = np.clip((r_out - r) / aa + 0.5, 0, 1)
+    ring = np.array([255, 255, 255], dtype=np.float64)[None, None] + \
+        np.clip(1 - (r - r_in) / 1.2, 0, 1)[..., None] * np.array([-20, -14, -10])
+    img = np.zeros((n, n, 4))
+    img[..., :3] = disc * a_disc[..., None] + ring * (1 - a_disc[..., None])
+    img[..., 3] = a_all * 255
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGBA")
 
-    # ring: bevelled white
-    ring_t = np.clip((r - r_ring_in) / (r_out - r_ring_in), 0, 1)
-    bevel = 0.92 + 0.08 * np.cos((ring_t - 0.35) * math.pi)
-    light = 0.9 + 0.1 * (-(x + y) / np.maximum(r, 1e-6)) * 0.7
-    ring = np.array([0.93, 0.96, 1.0])[None, None, :] * (bevel * light)[..., None]
-    ring = ring * (1 - 0.18 * np.exp(-((ring_t - 0.0) / 0.12) ** 2))[..., None]   # dark inner edge
 
-    aa = 1.5 * px
-    in_disc = np.clip((r_ring_in - r) / aa, 0, 1)
-    in_ring = np.clip((r_out - r) / aa, 0, 1) - in_disc
-    img = img * (1 - in_disc - in_ring)[..., None] + disc * in_disc[..., None] + ring * in_ring[..., None]
-    return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8), "RGB").convert("RGBA")
+def disc_mask(n: int = SIZE) -> Image.Image:
+    m = Image.new("L", (n, n), 0)
+    rr = 118.5 * n / 256
+    c = (n - 1) / 2
+    ImageDraw.Draw(m).ellipse([c - rr, c - rr, c + rr, c + rr], fill=255)
+    return m
 
 
 # =============================================================================================
-# signed distance fields
+# voxel models
 
-def rotation(rx=0.0, ry=0.0, rz=0.0):
-    """Local -> world rotation from angles in degrees (applied x, then y, then z)."""
-    a, b, c = (math.radians(v) for v in (rx, ry, rz))
-    mx = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
-    my = np.array([[math.cos(b), 0, math.sin(b)], [0, 1, 0], [-math.sin(b), 0, math.cos(b)]])
-    mz = np.array([[math.cos(c), -math.sin(c), 0], [math.sin(c), math.cos(c), 0], [0, 0, 1]])
-    return mz @ my @ mx
+TOP, LEFT, RIGHT = "top", "left", "right"          # +y, +z, +x
+SHADE = {TOP: 1.0, LEFT: 0.8, RIGHT: 0.6}
 
 
-class Frame:
-    """A placed object: local = (world - centre) rotated back."""
-
-    def __init__(self, centre, rot):
-        self.c = np.array(centre, dtype=np.float64)
-        self.m = rot
-
-    def local(self, p):
-        return (p - self.c) @ self.m
-
-    def child(self, offset, rot=None):
-        return Frame(self.c + self.m @ np.array(offset, dtype=np.float64), self.m @ (rot if rot is not None else np.eye(3)))
-
-
-def length(v):
-    return np.sqrt(np.sum(v * v, axis=-1))
-
-
-def sd_box(q, b, rr=0.0):
-    d = np.abs(q) - (np.array(b) - rr)
-    return length(np.maximum(d, 0)) + np.minimum(np.max(d, axis=-1), 0) - rr
-
-
-def sd_cyl(q, axis, h, r, rr=0.0):
-    """Capped cylinder along local axis 0/1/2, half length h, radius r, edge rounding rr."""
-    o = [i for i in range(3) if i != axis]
-    radial = np.sqrt(q[:, o[0]] ** 2 + q[:, o[1]] ** 2) - (r - rr)
-    along = np.abs(q[:, axis]) - (h - rr)
-    return np.sqrt(np.maximum(radial, 0) ** 2 + np.maximum(along, 0) ** 2) + np.minimum(np.maximum(radial, along), 0) - rr
-
-
-def sd_ellipsoid(q, rad):
-    rad = np.array(rad)
-    k0 = length(q / rad)
-    k1 = length(q / (rad * rad))
-    return k0 * (k0 - 1) / np.maximum(k1, 1e-9)
-
-
-def sd_sphere(q, r):
-    return length(q) - r
-
-
-def smin(a, b, k):
-    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
-    return b * (1 - h) + a * h - k * h * (1 - h)
-
-
-class Scene:
-    """Objects as (sdf function of world points, material name)."""
-
+class Model:
     def __init__(self):
-        self.parts = []
+        self.v = {}          # (x, y, z) -> {face: rgb} or rgb
 
-    def add(self, fn, material):
-        self.parts.append((fn, material))
+    def set(self, x, y, z, col, faces=None):
+        if faces is None:
+            self.v[(x, y, z)] = {TOP: col, LEFT: col, RIGHT: col}
+        else:
+            d = self.v.setdefault((x, y, z), {TOP: col, LEFT: col, RIGHT: col})
+            for f in faces:
+                d[f] = col
 
-    def eval(self, p):
-        best = np.full(len(p), 1e9)
-        mat = np.zeros(len(p), dtype=np.int32)
-        for i, (fn, _) in enumerate(self.parts):
-            d = fn(p)
-            closer = d < best
-            best = np.where(closer, d, best)
-            mat = np.where(closer, i, mat)
-        return best, mat
-
-    def dist(self, p):
-        best = np.full(len(p), 1e9)
-        for fn, _ in self.parts:
-            best = np.minimum(best, fn(p))
-        return best
+    def paint(self, x, y, z, face, col):
+        if (x, y, z) in self.v:
+            self.v[(x, y, z)][face] = col
 
 
-# =============================================================================================
-# materials: base colour (sRGB), metalness, roughness (0 mirror .. 1 matte)
-
-MATERIALS = {
-    "steel": (lin((128, 136, 150)), 0.9, 0.3),
-    "steel_dark": (lin((92, 98, 112)), 0.9, 0.32),
-    "gold": (lin((255, 178, 40)), 1.0, 0.22),
-    "brass": (lin((232, 176, 78)), 1.0, 0.28),
-    "brass_dark": (lin((190, 130, 48)), 1.0, 0.35),
-    "copper": (lin((214, 118, 62)), 1.0, 0.3),
-    "chrome": (lin((205, 212, 224)), 1.0, 0.12),
-    "card": (lin((196, 146, 92)), 0.0, 0.85),
-    "paper": (lin((240, 236, 226)), 0.0, 0.7),
-    "ink": (lin((70, 64, 60)), 0.0, 0.8),
-    "cloud": (lin((226, 233, 242)), 0.0, 0.9),
-    "cloud_dark": (lin((168, 178, 194)), 0.0, 0.9),
-    "dirt": (lin((112, 84, 58)), 0.0, 0.9),
-    "black": (lin((14, 15, 18)), 0.0, 0.9),
-}
-
-KEY = np.array([-0.5, 0.72, 0.55])
-KEY = KEY / np.linalg.norm(KEY)
+def iso(x, y, z, s, ox, oy):
+    c = s * math.cos(math.radians(30))
+    return ox + (x - z) * c, oy + (x + z) * s * 0.5 - y * s
 
 
-def env(r):
-    """Light coming from direction r (the sky the metal reflects)."""
-    up = np.clip(r[:, 1] * 0.5 + 0.5, 0, 1)
-    sky = np.array([0.03, 0.035, 0.05])[None] * (1 - up[:, None]) + np.array([0.62, 0.68, 0.78])[None] * up[:, None]
-    # a soft box light up and to the left, and a thin horizon band
-    box = np.exp(-(((r[:, 0] + 0.45) / 0.35) ** 2 + ((r[:, 1] - 0.55) / 0.25) ** 2)) * 3.2
-    band = np.exp(-((r[:, 1] - 0.05) / 0.06) ** 2) * 0.6
-    return sky + (box + band)[:, None]
+def render(model: Model, s: float, centre=(SIZE / 2, SIZE / 2), outline=(28, 16, 8)) -> Image.Image:
+    """Isometric render of the model, centred on its bounding box, with a dark outline."""
+    xs = [k[0] for k in model.v]
+    ys = [k[1] for k in model.v]
+    zs = [k[2] for k in model.v]
+    # centre of the projected bounding box
+    pts = [iso(x, y, z, s, 0, 0) for x in (min(xs), max(xs) + 1) for y in (min(ys), max(ys) + 1)
+           for z in (min(zs), max(zs) + 1)]
+    px = [p[0] for p in pts]
+    py = [p[1] for p in pts]
+    ox = centre[0] - (min(px) + max(px)) / 2
+    oy = centre[1] - (min(py) + max(py)) / 2
+
+    img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    occupied = set(model.v)
+    for (x, y, z) in sorted(model.v, key=lambda k: (k[0] + k[1] + k[2], k[1])):
+        faces = model.v[(x, y, z)]
+        if (x, y + 1, z) not in occupied:
+            quad = [iso(x, y + 1, z, s, ox, oy), iso(x + 1, y + 1, z, s, ox, oy),
+                    iso(x + 1, y + 1, z + 1, s, ox, oy), iso(x, y + 1, z + 1, s, ox, oy)]
+            d.polygon(quad, fill=shade(faces[TOP], TOP))
+        if (x, y, z + 1) not in occupied:
+            quad = [iso(x, y, z + 1, s, ox, oy), iso(x + 1, y, z + 1, s, ox, oy),
+                    iso(x + 1, y + 1, z + 1, s, ox, oy), iso(x, y + 1, z + 1, s, ox, oy)]
+            d.polygon(quad, fill=shade(faces[LEFT], LEFT))
+        if (x + 1, y, z) not in occupied:
+            quad = [iso(x + 1, y, z, s, ox, oy), iso(x + 1, y, z + 1, s, ox, oy),
+                    iso(x + 1, y + 1, z + 1, s, ox, oy), iso(x + 1, y + 1, z, s, ox, oy)]
+            d.polygon(quad, fill=shade(faces[RIGHT], RIGHT))
+    # outline: the silhouette grown by a third of a pixel, in a dark colour, behind the item
+    a = img.getchannel("A")
+    grow = int(round(s * 0.22)) * 2 + 1
+    ring = a.filter(ImageFilter.MaxFilter(grow))
+    out = Image.new("RGBA", img.size, outline + (0,))
+    out.putalpha(ring)
+    return Image.alpha_composite(out, img)
 
 
-def render(scene: Scene, size: int, fov=0.25, cam_z=10.0):
-    """Returns RGBA float image (linear colour, alpha coverage)."""
-    ys, xs = np.mgrid[0:size, 0:size]
-    u = ((xs + 0.5) / size * 2 - 1).ravel()
-    v = (1 - (ys + 0.5) / size * 2).ravel()
-    dirs = np.stack([u * fov, v * fov, -np.ones_like(u)], axis=-1)
-    dirs /= length(dirs)[:, None]
-    origin = np.array([0, 0, cam_z])
-    n = size * size
-    t = np.full(n, cam_z - 3.2)
-    hit = np.zeros(n, dtype=bool)
-    # rays that miss the scene's bounding sphere (radius 3) are not marched
-    alive = np.nonzero(np.abs(u * fov * cam_z) ** 2 + np.abs(v * fov * cam_z) ** 2 < 3.2 ** 2)[0]
-    for _ in range(220):
-        if len(alive) == 0:
-            break
-        p = origin + dirs[alive] * t[alive, None]
-        d = scene.dist(p)
-        t[alive] += d * 0.85
-        done = d < 4e-4 * t[alive]
-        hit[alive[done]] = True
-        gone = t[alive] > cam_z + 3.5
-        alive = alive[~(done | gone)]
-
-    out = np.zeros((n, 4))
-    idx = np.nonzero(hit)[0]
-    if len(idx) == 0:
-        return out.reshape(size, size, 4)
-    p = origin + dirs[idx] * t[idx, None]
-    _, mat = scene.eval(p)
-    e = 1.5e-3
-    nrm = np.stack([scene.dist(p + np.array(o)) - scene.dist(p - np.array(o)) for o in
-                    ([e, 0, 0], [0, e, 0], [0, 0, e])], axis=-1)
-    nrm /= np.maximum(length(nrm), 1e-9)[:, None]
-    view = -dirs[idx]
-
-    # soft shadow towards the key light
-    sh = np.ones(len(idx))
-    st = np.full(len(idx), 0.02)
-    for _ in range(64):
-        q = p + nrm * 0.003 + KEY[None] * st[:, None]
-        d = scene.dist(q)
-        sh = np.minimum(sh, np.clip(10 * d / st, 0, 1))
-        st += np.clip(d, 0.01, 0.25)
-    sh = np.clip(sh, 0, 1) ** 1.5
-
-    # ambient occlusion
-    ao = np.zeros(len(idx))
-    for k in range(1, 6):
-        hk = 0.035 * k
-        ao += (hk - scene.dist(p + nrm * hk)) / (2 ** k)
-    ao = np.clip(1 - 3.2 * ao, 0.25, 1)
-
-    base = np.zeros((len(idx), 3))
-    metal = np.zeros(len(idx))
-    rough = np.zeros(len(idx))
-    for i, (_, m) in enumerate(scene.parts):
-        sel = mat == i
-        c, me, ro = MATERIALS[m]
-        base[sel] = c
-        metal[sel] = me
-        rough[sel] = ro
-
-    ndl = np.clip(np.sum(nrm * KEY[None], axis=-1), 0, 1)
-    ndv = np.clip(np.sum(nrm * view, axis=-1), 0, 1)
-    h = KEY[None] + view
-    h /= length(h)[:, None]
-    ndh = np.clip(np.sum(nrm * h, axis=-1), 0, 1)
-    refl = -view + 2 * np.sum(nrm * view, axis=-1)[:, None] * nrm
-    shin = 8 + (1 - rough) ** 2 * 400
-    spec = ndh ** shin * (shin + 2) / 8 * 0.5 * sh
-
-    # blur the reflection for rough metal by mixing with the normal's sky
-    env_r = env(refl) * (1 - rough[:, None]) + env(nrm) * rough[:, None]
-    fres = 0.04 + 0.96 * (1 - ndv) ** 5
-    ambient = np.array([0.3, 0.31, 0.36])[None] * (0.55 + 0.45 * nrm[:, 1:2])
-
-    diffuse = base * (ambient + 1.25 * (ndl * sh)[:, None]) * ao[:, None]
-    metallic = base * env_r * (0.35 + 0.65 * ao)[:, None] * (0.55 + 0.45 * sh)[:, None] + base * (spec * 2.2)[:, None]
-    col = diffuse * (1 - metal[:, None]) + metallic * metal[:, None]
-    col += ((spec * (1 - metal))[:, None] * 0.6)
-    col += (fres * (1 - rough) * 0.35)[:, None] * env_r * (1 - metal[:, None])
-    rim = (1 - ndv) ** 3 * 0.55
-    col += rim[:, None] * np.array([0.35, 0.6, 1.0])[None] * ao[:, None]
-
-    # filmic tone curve
-    x = col * 1.05
-    col = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)
-    out[idx, :3] = col
-    out[idx, 3] = 1
-    return out.reshape(size, size, 4)
+def shade(col, face):
+    f = SHADE[face]
+    return tuple(max(0, min(255, int(v * f))) for v in col) + (255,)
 
 
-def to_image(rgba: np.ndarray) -> Image.Image:
-    rgb = srgb(rgba[..., :3])
-    a = rgba[..., 3:4]
-    arr = np.concatenate([rgb, a], axis=-1)
-    return Image.fromarray((arr * 255 + 0.5).astype(np.uint8), "RGBA")
+def jitter(col, rnd, amount=7):
+    j = rnd.randint(-amount, amount)
+    return tuple(max(0, min(255, v + j)) for v in col)
 
 
 # =============================================================================================
-# parts of the scenes
+# textures for blocks: a 16x16 picture per face, drawn from a few colours
 
-def shell(scene, frame: Frame, length_, radius, body="steel_dark", studs=True, band="copper"):
-    """A shell along local +x: flat base at -L/2, ogive nose ending at +L/2."""
-    L, Rr = length_, radius
-    body_end = 0.08 * L
-    nose = 0.5 * L - body_end
-
-    def body_fn(p):
-        q = frame.local(p)
-        cyl = sd_cyl(q - np.array([(-0.5 * L + body_end) / 2, 0, 0]), 0, (body_end + 0.5 * L) / 2, Rr, 0.02 * Rr)
-        tip = sd_ellipsoid(q - np.array([body_end, 0, 0]), (nose, Rr, Rr))
-        tip = np.maximum(tip, -(q[:, 0] - body_end))
-        return smin(cyl, tip, 0.02 * Rr)
-
-    scene.add(body_fn, body)
-    # base rim and driving band
-    scene.add(lambda p: sd_cyl(frame.local(p) - np.array([-0.47 * L, 0, 0]), 0, 0.03 * L, Rr * 1.05, 0.01 * L), "steel")
-    scene.add(lambda p: sd_cyl(frame.local(p) - np.array([-0.3 * L, 0, 0]), 0, 0.035 * L, Rr * 1.04, 0.008 * L), band)
-    # fuze tip
-    scene.add(lambda p: sd_sphere(frame.local(p) - np.array([0.5 * L - 0.05 * Rr, 0, 0]), 0.18 * Rr), "steel")
-    if studs:
-        pts = []
-        for xf, ang in [(-0.2, 30), (-0.2, 100), (0.0, 65), (0.0, 135), (-0.05, -5), (0.2, 40), (0.2, 105)]:
-            a = math.radians(ang)
-            pts.append(np.array([xf * L, math.sin(a) * Rr * 0.98, math.cos(a) * Rr * 0.98]))
-        pts = np.array(pts)
-
-        def studs_fn(p):
-            q = frame.local(p)
-            d = np.full(len(p), 1e9)
-            for c in pts:
-                d = np.minimum(d, sd_sphere(q - c, 0.14 * Rr))
-            return d
-
-        scene.add(studs_fn, "gold")
+def face_canvas(fill):
+    return [[fill] * 16 for _ in range(16)]
 
 
-def wrench(scene, frame: Frame, length_, width):
-    L, w = length_, width
-    th = w * 0.32
-
-    def fn(p):
-        q = frame.local(p)
-        shaft = sd_box(q, (L * 0.36, w * 0.5, th), th * 0.6)
-        d = shaft
-        for sx in (1, -1):
-            hq = q - np.array([sx * L * 0.42, 0, 0])
-            head = sd_cyl(hq, 2, th * 1.05, w * 1.15, th * 0.5)
-            # open jaw: a slot from the end towards the shaft
-            jaw = sd_box(hq - np.array([sx * w * 0.75, 0, 0]), (w * 0.75, w * 0.42, th * 3))
-            head = np.maximum(head, -jaw)
-            d = smin(d, head, w * 0.12)
-        return d
-
-    scene.add(fn, "chrome")
+def frame(tex, light, dark, inner=None):
+    """Bevelled 1-2 px frame: light top/left, dark bottom/right."""
+    for i in range(16):
+        tex[0][i] = dark
+        tex[15][i] = dark
+        tex[i][0] = dark
+        tex[i][15] = dark
+    for i in range(1, 15):
+        tex[1][i] = light
+        tex[i][1] = light
+        tex[14][i] = inner or dark
+        tex[i][14] = inner or dark
 
 
-def barrel(scene, frame: Frame, length_, radius):
-    """A cannon barrel along local +x: breech block, tube with brass bands, muzzle with its bore."""
-    L, Rr = length_, radius
+def block(model: Model, tex_top, tex_left, tex_right, size=16, at=(0, 0, 0), noise=6, seed=1):
+    """A cube whose top/left/right faces show the given 16x16 textures (rows top to bottom)."""
+    rnd = random.Random(seed)
+    x0, y0, z0 = at
+    n = size
+    for x in range(n):
+        for y in range(n):
+            for z in range(n):
+                if 0 < x < n - 1 and 0 < y < n - 1 and 0 < z < n - 1:
+                    continue
+                model.set(x0 + x, y0 + y, z0 + z, (60, 60, 60))
+    def lit(col, u, v):
+        """u, v: 0..1 across the face from its top left corner."""
+        f = 1.08 - 0.16 * (u + v) / 2
+        return tuple(max(0, min(255, int(c * f))) for c in col)
 
-    def tube(p):
-        q = frame.local(p)
-        # tapering tube: radius shrinks towards the muzzle
-        taper = Rr * (1.0 - 0.12 * np.clip((q[:, 0] + 0.3 * L) / (0.75 * L), 0, 1))
-        radial = np.sqrt(q[:, 1] ** 2 + q[:, 2] ** 2) - taper
-        along = np.abs(q[:, 0] - 0.05 * L) - 0.45 * L
-        d = np.sqrt(np.maximum(radial, 0) ** 2 + np.maximum(along, 0) ** 2) + np.minimum(np.maximum(radial, along), 0)
-        d = d * 0.95
-        breech = sd_cyl(q - np.array([-0.42 * L, 0, 0]), 0, 0.1 * L, Rr * 1.28, Rr * 0.12)
-        knob = sd_sphere(q - np.array([-0.53 * L, 0, 0]), Rr * 0.45)
-        muzzle = sd_cyl(q - np.array([0.47 * L, 0, 0]), 0, 0.05 * L, Rr * 1.08, Rr * 0.05)
-        d = smin(smin(d, breech, Rr * 0.08), muzzle, Rr * 0.05)
-        d = smin(d, knob, Rr * 0.1)
-        bore = sd_cyl(q - np.array([0.52 * L, 0, 0]), 0, 0.12 * L, Rr * 0.58)
-        return np.maximum(d, -bore)
-
-    scene.add(tube, "steel")
-
-    def bands(p):
-        q = frame.local(p)
-        d = np.full(len(p), 1e9)
-        for xf, rf in ((-0.27, 1.12), (-0.02, 1.08), (0.24, 1.04)):
-            d = np.minimum(d, sd_cyl(q - np.array([xf * L, 0, 0]), 0, 0.035 * L, Rr * rf, 0.01 * L))
-        return d
-
-    scene.add(bands, "brass")
-
-    def bolts(p):
-        q = frame.local(p)
-        d = np.full(len(p), 1e9)
-        for k in range(8):
-            a = 2 * math.pi * k / 8
-            c = np.array([-0.42 * L, math.sin(a) * Rr * 1.3, math.cos(a) * Rr * 1.3])
-            d = np.minimum(d, sd_sphere(q - c, Rr * 0.13))
-        return d
-
-    scene.add(bolts, "brass_dark")
+    for x in range(n):
+        for z in range(n):
+            # top: row = z (back to front), column = x
+            model.paint(x0 + x, y0 + n - 1, z0 + z, TOP, jitter(lit(tex_top[z][x], x / n, z / n), rnd, noise))
+    for x in range(n):
+        for y in range(n):
+            # left (+z) face: column = x, row = top..bottom
+            model.paint(x0 + x, y0 + y, z0 + n - 1, LEFT,
+                        jitter(lit(tex_left[n - 1 - y][x], x / n, (n - 1 - y) / n), rnd, noise))
+    for z in range(n):
+        for y in range(n):
+            # right (+x) face: column = z reversed (front edge on the left), row = top..bottom
+            model.paint(x0 + n - 1, y0 + y, z0 + z, RIGHT,
+                        jitter(lit(tex_right[n - 1 - y][n - 1 - z], (n - 1 - z) / n, (n - 1 - y) / n), rnd, noise))
 
 
-def gear(scene, frame: Frame, radius, teeth, thickness, material="brass"):
-    def fn(p):
-        q = frame.local(p)
-        rxy = np.sqrt(q[:, 0] ** 2 + q[:, 1] ** 2)
-        a = np.arctan2(q[:, 1], q[:, 0])
-        sector = 2 * math.pi / teeth
-        a2 = (a + sector / 2) % sector - sector / 2
-        lx, ly = rxy * np.cos(a2), rxy * np.sin(a2)
-        tooth = np.sqrt(np.maximum(np.abs(lx - radius * 0.93) - radius * 0.12, 0) ** 2 +
-                        np.maximum(np.abs(ly) - radius * 0.13, 0) ** 2) + \
-            np.minimum(np.maximum(np.abs(lx - radius * 0.93) - radius * 0.12, np.abs(ly) - radius * 0.13), 0)
-        disc = rxy - radius * 0.84
-        d2 = np.minimum(disc, tooth)
-        d2 = np.maximum(d2, -(rxy - radius * 0.3))                  # hole
-        ring = np.abs(rxy - radius * 0.62) - radius * 0.05           # sunk ring on the face
-        dz = np.abs(q[:, 2]) - thickness
-        d = np.sqrt(np.maximum(d2 + 0.01, 0) ** 2 + np.maximum(dz + 0.01, 0) ** 2) + np.minimum(np.maximum(d2, dz), 0) - 0.01
-        groove = np.maximum(ring, -(np.abs(q[:, 2]) - thickness * 0.7))   # sunk ring on both faces
-        d = np.maximum(d, -groove)
-        return d * 0.9
+def box(model: Model, dims, at, tex_top, tex_left, tex_right, noise=5, seed=1):
+    """A cuboid nx x ny x nz with textures: top [z][x], left (+z) [row][x], right (+x) [row][z from the
+    front edge]; rows go from the top down."""
+    rnd = random.Random(seed)
+    nx, ny, nz = dims
+    x0, y0, z0 = at
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                if 0 < x < nx - 1 and 0 < y < ny - 1 and 0 < z < nz - 1:
+                    continue
+                model.set(x0 + x, y0 + y, z0 + z, (60, 60, 60))
 
-    scene.add(fn, material)
+    def lit(col, u, v):
+        f = 1.08 - 0.16 * (u + v) / 2
+        return tuple(max(0, min(255, int(c * f))) for c in col)
 
-    def hub(p):
-        q = frame.local(p)
-        return np.maximum(sd_cyl(q, 2, thickness * 1.25, radius * 0.32, radius * 0.04), -sd_cyl(q, 2, thickness * 2, radius * 0.17))
-
-    scene.add(hub, "brass_dark")
-
-
-def package(scene, frame: Frame, size):
-    s = size
-
-    scene.add(lambda p: sd_box(frame.local(p), (s, s * 0.8, s), s * 0.05), "card")
-
-    def straps(p):
-        q = frame.local(p)
-        a = sd_box(q, (s * 1.012, s * 0.812, s * 0.13), s * 0.02)
-        b = sd_box(q, (s * 0.13, s * 0.812, s * 1.012), s * 0.02)
-        return np.minimum(a, b)
-
-    scene.add(straps, "brass")
-    # address label on the front face (+z) with lines of "text"
-    label = frame.child((-s * 0.52, -s * 0.2, s * 1.0))
-    scene.add(lambda p: sd_box(label.local(p), (s * 0.34, s * 0.26, s * 0.012), s * 0.02), "paper")
-
-    def ink(p):
-        q = label.local(p)
-        d = np.full(len(p), 1e9)
-        for k, wf in enumerate((0.8, 0.55, 0.7)):
-            d = np.minimum(d, sd_box(q - np.array([-s * 0.3 * (1 - wf), s * (0.12 - 0.11 * k), s * 0.014]),
-                                     (s * 0.26 * wf, s * 0.022, s * 0.006), s * 0.004))
-        return d
-
-    scene.add(ink, "ink")
+    for x in range(nx):
+        for z in range(nz):
+            model.paint(x0 + x, y0 + ny - 1, z0 + z, TOP, jitter(lit(tex_top[z][x], x / nx, z / nz), rnd, noise))
+    for x in range(nx):
+        for y in range(ny):
+            r = ny - 1 - y
+            model.paint(x0 + x, y0 + y, z0 + nz - 1, LEFT, jitter(lit(tex_left[r][x], x / nx, r / ny), rnd, noise))
+    for z in range(nz):
+        for y in range(ny):
+            r, cidx = ny - 1 - y, nz - 1 - z
+            model.paint(x0 + nx - 1, y0 + y, z0 + z, RIGHT, jitter(lit(tex_right[r][cidx], cidx / nz, r / ny), rnd, noise))
 
 
-def tornado(scene, frame: Frame, height, width):
-    """A funnel of swirling cloud rings, widest at the top, swaying."""
-    H, W = height, width
-    rings = 9
-
-    def ring_fn(lo, hi):
-        def fn(p):
-            q = frame.local(p)
-            d = np.full(len(p), 1e9)
-            for k in range(lo, hi):
-                t = k / (rings - 1)                       # 0 top .. 1 bottom
-                y = H / 2 - t * H
-                major = W * (1.0 - 0.86 * t ** 0.9)
-                minor = W * (0.2 - 0.1 * t)
-                sway = 0.16 * W * math.sin(t * 3.4 + 0.6)
-                x, z = q[:, 0] - sway, q[:, 2]
-                ang = np.arctan2(z, x)
-                # each ring is a little lumpy, like cloud
-                lump = minor * 0.18 * np.sin(5 * ang + k * 1.7)
-                rr = np.sqrt(x * x + z * z)
-                tor = np.sqrt((rr - major) ** 2 + ((q[:, 1] - y) * 1.15) ** 2) - (minor + lump)
-                d = smin(d, tor * 0.8, minor * 0.6)
-            return d
-        return fn
-
-    scene.add(ring_fn(0, 5), "cloud")
-    scene.add(ring_fn(5, rings), "cloud_dark")
-
-    def debris(p):
-        q = frame.local(p)
-        d = np.full(len(p), 1e9)
-        for (a, yf, rf, sz) in [(0.3, -0.25, 0.85, 0.08), (2.4, -0.05, 1.05, 0.07), (4.0, 0.15, 1.15, 0.06),
-                                (5.3, -0.38, 0.7, 0.06), (1.2, 0.3, 1.2, 0.05), (3.3, -0.42, 0.6, 0.05)]:
-            c = np.array([math.cos(a) * W * rf, yf * H, math.sin(a) * W * rf])
-            m = rotation(a * 50, a * 30, a * 70)
-            d = np.minimum(d, sd_box((q - c) @ m, (W * sz, W * sz * 0.6, W * sz * 0.8), W * 0.01))
-        return d
-
-    scene.add(debris, "dirt")
+def tex(w, h, fill):
+    return [[fill] * w for _ in range(h)]
 
 
 # =============================================================================================
-# 2D effects drawn behind or over the 3D subject
+# palettes
 
-def burst_layer(cx, cy, r_out, r_in, points, rot0, colour, size):
-    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    pts = []
-    for k in range(points * 2):
-        a = rot0 + math.pi * k / points
-        rr = r_out * (1 if k % 2 == 0 else r_in / r_out) * (0.85 + 0.15 * math.sin(k * 2.7))
-        pts.append((cx + math.cos(a) * rr, cy + math.sin(a) * rr))
-    d.polygon(pts, fill=colour)
-    return layer
-
-
-def explosion(size, cx, cy, r):
-    base = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([cx - r * 1.3, cy - r * 1.3, cx + r * 1.3, cy + r * 1.3], fill=(255, 150, 40, 170))
-    base = Image.alpha_composite(base, glow.filter(ImageFilter.GaussianBlur(r * 0.35)))
-    base = Image.alpha_composite(base, burst_layer(cx, cy, r, r * 0.55, 13, 0.2, (255, 128, 30, 255), size)
-                                 .filter(ImageFilter.GaussianBlur(r * 0.02)))
-    base = Image.alpha_composite(base, burst_layer(cx, cy, r * 0.78, r * 0.42, 13, 0.45, (255, 196, 64, 255), size)
-                                 .filter(ImageFilter.GaussianBlur(r * 0.02)))
-    base = Image.alpha_composite(base, burst_layer(cx, cy, r * 0.5, r * 0.3, 11, 0.1, (255, 244, 190, 255), size)
-                                 .filter(ImageFilter.GaussianBlur(r * 0.03)))
-    core = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    ImageDraw.Draw(core).ellipse([cx - r * 0.28, cy - r * 0.28, cx + r * 0.28, cy + r * 0.28], fill=(255, 255, 245, 255))
-    return Image.alpha_composite(base, core.filter(ImageFilter.GaussianBlur(r * 0.08)))
+BRASS_L = (252, 214, 120)
+BRASS = (226, 172, 74)
+BRASS_D = (168, 112, 40)
+BRASS_DD = (110, 66, 22)
+STEEL_L = (196, 202, 212)
+STEEL = (150, 157, 170)
+STEEL_D = (100, 106, 118)
+STEEL_DD = (60, 64, 74)
+CARD = (196, 146, 88)
+CARD_D = (150, 104, 58)
+TAPE = (232, 200, 120)
+DARK = (26, 24, 28)
 
 
-def crosshair(size, cx, cy, r):
-    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    w = max(2, int(size * 0.006))
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(255, 255, 255, 150), width=w)
-    for k in range(4):
-        a = k * math.pi / 2 + math.pi / 4
-        d.line([(cx + math.cos(a) * r * 0.8, cy + math.sin(a) * r * 0.8),
-                (cx + math.cos(a) * r * 1.2, cy + math.sin(a) * r * 1.2)], fill=(255, 255, 255, 190), width=int(w * 1.6))
-    glow = layer.filter(ImageFilter.GaussianBlur(size * 0.006))
-    return Image.alpha_composite(glow, layer)
+# =============================================================================================
+# items
+
+def smart_packager() -> Model:
+    """The Smart Packager: a brass casing with a package behind its window."""
+    m = Model()
+    top = face_canvas(BRASS)
+    frame(top, BRASS_L, BRASS_D)
+    for r in range(4, 12):               # hatch with the package inside
+        for col in range(4, 12):
+            top[r][col] = DARK
+    for r in range(5, 11):
+        for col in range(5, 11):
+            top[r][col] = CARD
+    for r in range(5, 11):
+        top[r][7] = TAPE
+        top[r][8] = TAPE
+    for col in range(4, 12):
+        top[3][col] = BRASS_D
+        top[12][col] = BRASS_L
+
+    left = face_canvas(BRASS)
+    frame(left, BRASS_L, BRASS_D)
+    for r in (4, 6, 8, 10, 12):          # vents
+        for col in range(3, 13):
+            left[r][col] = BRASS_DD
+    for (r, col) in ((2, 2), (2, 13), (13, 2), (13, 13)):
+        left[r][col] = BRASS_L
+
+    right = face_canvas(BRASS)
+    frame(right, BRASS_L, BRASS_D)
+    for r in range(3, 11):               # window
+        for col in range(3, 13):
+            right[r][col] = DARK
+    for r in range(5, 10):               # the package inside
+        for col in range(5, 11):
+            right[r][col] = CARD if r > 5 else (220, 170, 110)
+    for r in range(5, 10):
+        right[r][7] = TAPE
+        right[r][8] = TAPE
+    for r in range(7, 9):                # address label
+        for col in range(9, 11):
+            right[r][col] = (240, 236, 222)
+    for col, colr in ((4, (90, 210, 90)), (6, (240, 200, 60)), (8, (220, 70, 60))):
+        right[12][col] = colr            # status lights
+    for col in (10, 11, 12):
+        right[12][col] = (150, 160, 190)
+    block(m, top, left, right, seed=3)
+    return m
 
 
-def speed_lines(size, pts, colour=(200, 230, 255, 120)):
-    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    for (x0, y0, x1, y1, w) in pts:
-        d.line([(x0, y0), (x1, y1)], fill=colour, width=int(w))
-    return layer.filter(ImageFilter.GaussianBlur(size * 0.003))
+def cannon_part() -> Model:
+    """A steel cannon part with its bore, and a medium cannon cartridge leaning on it."""
+    m = Model()
+    top = face_canvas(STEEL)
+    frame(top, STEEL_L, STEEL_D)
+    for r in range(3, 13):               # a raised plate with a brass bolt
+        for col in range(3, 13):
+            top[r][col] = STEEL_L if r == 3 or col == 3 else (STEEL_D if r == 12 or col == 12 else STEEL)
+    for r in (7, 8):
+        for col in (7, 8):
+            top[r][col] = BRASS
+    for (r, col) in ((4, 4), (4, 11), (11, 4), (11, 11)):
+        top[r][col] = BRASS_L
+    cx = cy = 7.5
+
+    left = face_canvas(STEEL)
+    frame(left, STEEL_L, STEEL_D)
+    for r in (6, 7, 8, 9):               # brass band
+        for col in range(1, 15):
+            left[r][col] = BRASS if r in (7, 8) else BRASS_D
+    for (r, col) in ((3, 3), (3, 12), (12, 3), (12, 12)):
+        left[r][col] = BRASS_L
+
+    right = face_canvas(STEEL)
+    frame(right, STEEL_L, STEEL_D)
+    for r in range(16):                  # the bore
+        for col in range(16):
+            dd = math.hypot(col - cx, r - cy)
+            if dd < 6.3:
+                right[r][col] = BRASS_D if dd > 5.2 else (STEEL_DD if dd > 4.2 else DARK)
+            if 3.0 < dd < 4.2 and col + r < 15:
+                right[r][col] = (40, 40, 46)
+    block(m, top, left, right, seed=5)
+
+    # medium cannon cartridge standing at the front left: brass case, olive HE round, brass fuze
+    case_side = tex(6, 11, BRASS)
+    for r in range(11):
+        case_side[r][0] = BRASS_L
+        case_side[r][5] = BRASS_D
+    for col in range(6):
+        case_side[0][col] = BRASS_L
+        case_side[9][col] = BRASS_D
+        case_side[10][col] = BRASS_DD
+    case_top = tex(6, 6, BRASS_D)
+    box(m, (6, 11, 6), (-9, 0, 11), case_top, case_side, case_side, seed=8)
+    olive, olive_d = (122, 136, 78), (92, 104, 58)
+    rs = tex(4, 7, olive)
+    for r in range(7):
+        rs[r][0] = (150, 166, 98)
+        rs[r][3] = olive_d
+    for col in range(4):
+        rs[5][col] = (206, 116, 58)       # copper driving band
+        rs[0][col] = (160, 172, 104)
+    rt = tex(4, 4, (150, 166, 98))
+    box(m, (4, 7, 4), (-8, 11, 12), rt, rs, rs, seed=9)
+    fs = tex(2, 2, BRASS_L)
+    box(m, (2, 2, 2), (-7, 18, 13), fs, fs, fs, seed=10)
+    return m
+
+
+def shell() -> Model:
+    """A big cannon HE shell as a block, standing on its base, like Create Big Cannons shows it."""
+    m = Model()
+    red, red_l, red_d = (196, 52, 42), (232, 86, 70), (140, 30, 26)
+    side = tex(10, 16, red)
+    for r in range(16):
+        side[r][0] = red_l
+        side[r][1] = red_l if r > 4 else side[r][1]
+        side[r][9] = red_d
+    for r in range(0, 4):                # nose and fuze
+        for col in range(10):
+            side[r][col] = STEEL_L if col < 2 else (STEEL if col < 8 else STEEL_D)
+    for col in range(10):
+        side[4][col] = STEEL_DD          # seam
+        side[11][col] = (226, 136, 70) if col < 2 else (206, 116, 58)   # copper band
+        side[12][col] = (150, 80, 40)
+        side[14][col] = STEEL_D
+        side[15][col] = STEEL_DD         # base
+    for (r, col) in ((7, 3), (7, 6), (9, 4)):
+        side[r][col] = (255, 214, 90)    # stencil marks
+    top = tex(10, 10, STEEL)
+    for z in range(10):
+        for x in range(10):
+            dd = math.hypot(x - 4.5, z - 4.5)
+            if dd < 2.2:
+                top[z][x] = BRASS if dd > 1.0 else BRASS_L
+            elif x in (0, 9) or z in (0, 9):
+                top[z][x] = STEEL_D
+    box(m, (10, 16, 10), (0, 0, 0), top, side, side, seed=12)
+    return m
+
+
+def tornado() -> Model:
+    """A voxel tornado of swirling bands with flying debris."""
+    m = Model()
+    rnd = random.Random(13)
+    H = 30
+    for y in range(H):
+        t = y / (H - 1)
+        rad = 1.6 + 9.2 * t ** 1.35
+        sway = 2.2 * math.sin(t * 3.3 + 0.4)
+        band = (y // 2) % 3
+        base = [(232, 238, 246), (200, 210, 224), (170, 182, 200)][band]
+        for x in range(-13, 14):
+            for z in range(-13, 14):
+                rr = math.hypot(x - sway, z)
+                if rad - 2.6 < rr <= rad:
+                    ang = math.atan2(z, x - sway)
+                    swirl = math.sin(ang * 2 + y * 0.55)
+                    col = tuple(int(v * (0.92 + 0.08 * swirl)) for v in base)
+                    m.set(x, y, z, jitter(col, rnd, 4))
+    # debris
+    for (x, y, z, col) in ((-11, 8, 6, (120, 86, 52)), (12, 15, -4, (110, 140, 60)), (9, 4, 9, (120, 86, 52)),
+                           (-9, 20, -8, (90, 90, 96)), (13, 24, 5, (120, 86, 52))):
+        m.set(x, y, z, col)
+        m.set(x + 1, y, z, col)
+        m.set(x, y + 1, z, tuple(int(v * 1.1) for v in col))
+    return m
+
+
+# =============================================================================================
+# 2D pixel effects (drawn on the same pixel grid as the items)
+
+def pixel_burst(px: float, size=22) -> Image.Image:
+    """A pixel-art explosion, size x size art pixels, each px screen pixels."""
+    art = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    c = (size - 1) / 2
+    rnd = random.Random(17)
+    spikes = 9
+    for y in range(size):
+        for x in range(size):
+            dx, dy = x - c, y - c
+            r = math.hypot(dx, dy)
+            a = math.atan2(dy, dx)
+            reach = c * (0.62 + 0.38 * max(0.0, math.cos(a * spikes)) ** 3) * (0.9 + 0.1 * rnd.random())
+            if r > reach:
+                continue
+            f = r / reach
+            if f < 0.28:
+                col = (255, 255, 236)
+            elif f < 0.5:
+                col = (255, 236, 130)
+            elif f < 0.75:
+                col = (255, 176, 52)
+            else:
+                col = (232, 92, 36)
+            art.putpixel((x, y), col + (255,))
+    return art.resize((int(size * px), int(size * px)), Image.NEAREST)
 
 
 # =============================================================================================
 # icons
 
-def px(v):
-    """Badge coordinates (-1..1, y down) -> working pixels."""
-    return (v + 1) / 2 * R
+def icon_logistics():
+    return render(smart_packager(), s=20.0, centre=(SIZE / 2, SIZE / 2 + 8)), [], []
 
 
-def scene_parts():
-    s = Scene()
-    barrel(s, Frame((0.05, -0.05, 0.0), rotation(rx=20, ry=-25, rz=35)), 3.3, 0.42)
-    wrench(s, Frame((0.05, 0.05, 0.75), rotation(rx=0, ry=15, rz=-42)), 2.6, 0.3)
-    return s, [], []
+def icon_parts():
+    return render(cannon_part(), s=19.0, centre=(SIZE / 2 + 10, SIZE / 2 + 6)), [], []
 
 
-def scene_interception():
-    s = Scene()
-    shell(s, Frame((-0.35, -0.35, 0.0), rotation(rx=35, ry=-20, rz=40)), 2.6, 0.42)
-    shell(s, Frame((1.08, 1.02, -0.3), rotation(rx=20, ry=10, rz=-138)), 1.25, 0.19, body="brass", studs=False, band="steel")
-    behind = [explosion(R, px(0.3), px(-0.27), R * 0.27)]
-    over = [crosshair(R, px(0.0), px(0.0), R * 0.33)]
-    return s, behind, over
+def icon_interception():
+    s = 21.0
+    item = render(shell(), s=s, centre=(SIZE / 2 - 60, SIZE / 2 + 80))
+    step = int(s)
+    # tracer of an autocannon round flying in from the upper right, brightest at its head
+    tracer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    d = ImageDraw.Draw(tracer)
+    hx, hy = int(SIZE * 0.60), int(SIZE * 0.36)
+    for i in range(11):
+        x = hx + i * step
+        y = hy - (i * step) // 2
+        f = 1 - i / 11
+        col = (255, int(150 + 90 * f), int(40 + 120 * f), int(110 + 145 * f))
+        d.rectangle([x, y, x + step - 1, y + 2 * step - 1], fill=col)
+    # the burst where the round meets the shell's nose, in front of the shell
+    burst = pixel_burst(s, 20)
+    over = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    bx, by = int(SIZE * 0.55), int(SIZE * 0.385)
+    over.paste(burst, (bx - burst.width // 2, by - burst.height // 2), burst)
+    return item, [tracer], [over]
 
 
-def scene_logistics():
-    s = Scene()
-    gear(s, Frame((0.95, 0.95, -0.6), rotation(rx=-25, ry=-30, rz=10)), 0.72, 12, 0.13)
-    package(s, Frame((-0.12, -0.12, 0.0), rotation(rx=24, ry=-38, rz=0)), 0.95)
-    gear(s, Frame((-1.25, -1.15, 0.9), rotation(rx=-15, ry=30, rz=5)), 0.46, 9, 0.1, "brass")
-    return s, [], []
+def icon_weather():
+    return render(tornado(), s=18.0, centre=(SIZE / 2, SIZE / 2 + 4), outline=(40, 44, 56)), [], []
 
 
-def scene_weather():
-    s = Scene()
-    tornado(s, Frame((-0.1, 0.18, -0.4), rotation(rx=14, ry=0, rz=-5)), 2.9, 1.05)
-    wrench(s, Frame((0.35, -0.75, 0.9), rotation(rx=10, ry=-20, rz=28)), 2.3, 0.27)
-    lines = speed_lines(R, [(px(-0.75), px(-0.35), px(-0.45), px(-0.42), R * 0.006),
-                            (px(0.48), px(-0.1), px(0.78), px(-0.18), R * 0.006),
-                            (px(-0.7), px(0.2), px(-0.48), px(0.16), R * 0.005)])
-    return s, [lines], []
-
-
-SCENES = {
-    "cbc-parts-assembly": scene_parts,
-    "cbc-interception": scene_interception,
-    "create-smart-logistics": scene_logistics,
-    "weather-physics-sable-fix": scene_weather,
+ICONS = {
+    "create-smart-logistics": icon_logistics,
+    "cbc-parts-assembly": icon_parts,
+    "cbc-interception": icon_interception,
+    "weather-physics-sable-fix": icon_weather,
 }
 
 
-def drop_shadow(subject: Image.Image) -> Image.Image:
-    a = subject.getchannel("A")
-    sh = Image.new("RGBA", subject.size, (0, 8, 30, 0))
-    sh.putalpha(a.point(lambda v: v * 150 // 255))
-    sh = sh.filter(ImageFilter.GaussianBlur(R * 0.018))
-    out = Image.new("RGBA", subject.size, (0, 0, 0, 0))
-    out.paste(sh, (int(R * 0.022), int(R * 0.03)))
-    return out
-
-
-def clip_to_disc(layer: Image.Image) -> Image.Image:
-    m = Image.new("L", layer.size, 0)
-    rr = 0.835 * R / 2
-    c = R / 2
-    ImageDraw.Draw(m).ellipse([c - rr, c - rr, c + rr, c + rr], fill=255)
-    a = Image.composite(layer.getchannel("A"), Image.new("L", layer.size, 0), m)
-    layer = layer.copy()
-    layer.putalpha(a)
-    return layer
-
-
 def draw(mod: str) -> Image.Image:
-    scene, behind, over = SCENES[mod]()
+    item, behind, over = ICONS[mod]()
     img = badge()
+    mask = disc_mask()
+
+    def clipped(layer):
+        a = Image.composite(layer.getchannel("A"), Image.new("L", layer.size, 0), mask)
+        layer = layer.copy()
+        layer.putalpha(a)
+        return layer
+
     for layer in behind:
-        img = Image.alpha_composite(img, clip_to_disc(layer))
-    subject = to_image(render(scene, R))
-    img = Image.alpha_composite(img, drop_shadow(subject))
-    img = Image.alpha_composite(img, subject)
+        img = Image.alpha_composite(img, clipped(layer))
+    img = Image.alpha_composite(img, item)
     for layer in over:
-        img = Image.alpha_composite(img, clip_to_disc(layer))
-    return img.resize((OUT, OUT), Image.LANCZOS)
+        img = Image.alpha_composite(img, clipped(layer))
+    return img
 
 
 def main(mods) -> None:
-    for mod in mods or SCENES:
+    for mod in mods or ICONS:
         img = draw(mod)
         img.save(os.path.join(HERE, f"{mod}.png"))
         res = os.path.join(ROOT, mod, "src", "main", "resources")
