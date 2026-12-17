@@ -39,30 +39,37 @@ public final class Config {
             .define("projectilesHaveHealth", true);
 
     public static final ModConfigSpec.DoubleValue HEALTH_PER_MASS = BUILDER
-            .comment("Health per unit of mass.")
+            .comment("Health = healthPerMass x mass ^ healthMassExponent.")
             .defineInRange("healthPerMass", 1.0, 0.01, 1000.0);
+
+    public static final ModConfigSpec.DoubleValue HEALTH_EXPONENT = BUILDER
+            .comment("Above 1, heavy projectiles get more health per unit of mass than light ones.")
+            .defineInRange("healthMassExponent", 1.32, 0.1, 4.0);
 
     public static final ModConfigSpec.DoubleValue HIT_DAMAGE = BUILDER
             .comment("Damage of a direct hit: mass of the hitting projectile x closing speed (blocks per tick) x this.")
-            .defineInRange("hitDamage", 1.0, 0.0, 1000.0);
+            .defineInRange("hitDamage", 0.565, 0.0, 1000.0);
 
     public static final ModConfigSpec.DoubleValue FRAGMENT_DAMAGE = BUILDER
             .comment("Damage of a fragment: its mass x closing speed (blocks per tick) x this.")
-            .defineInRange("fragmentDamage", 1.0, 0.0, 1000.0);
+            .defineInRange("fragmentDamage", 0.5, 0.0, 1000.0);
 
     public static final ModConfigSpec.DoubleValue EXPLOSION_DAMAGE = BUILDER
             .comment("Damage of an explosion: its power x this at the centre, half as much at the edge.")
-            .defineInRange("explosionDamage", 3.0, 0.0, 1000.0);
+            .defineInRange("explosionDamage", 1.27, 0.0, 1000.0);
 
     public static final ModConfigSpec.DoubleValue ARMOR_STRENGTH = BUILDER
-            .comment("Damage is divided by (1 + armor x this). Against a hit, armor is the toughness minus the",
-                    "penetration of whatever hit; against an explosion, the whole toughness.",
-                    "0.5 = armor 2 halves the damage; 0 = armor does nothing.")
-            .defineInRange("armorStrength", 0.5, 0.0, 100.0);
+            .comment("Damage is divided by (1 + armor x this); armor is the toughness. 0 = armor does nothing.")
+            .defineInRange("armorStrength", 0.6, 0.0, 100.0);
+
+    public static final ModConfigSpec.DoubleValue PENETRATION = BUILDER
+            .comment("Against a hit, armor is toughness - penetration of whatever hit x this.",
+                    "0 = penetration does not matter (the default), 1 = it takes off its full value.")
+            .defineInRange("penetrationAgainstArmor", 0.0, 0.0, 10.0);
 
     public static final ModConfigSpec.DoubleValue OTHER_MASS = BUILDER
             .comment("Mass of projectiles that have none of their own (rockets and missiles of other mods).")
-            .defineInRange("otherProjectileMass", 4.0, 0.01, 1000.0);
+            .defineInRange("otherProjectileMass", 2.0, 0.01, 1000.0);
 
     public static final ModConfigSpec.DoubleValue OTHER_TOUGHNESS = BUILDER
             .comment("Toughness (armor) of projectiles that have none of their own.")

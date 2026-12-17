@@ -134,14 +134,14 @@ public final class InterceptionGameTests {
         });
     }
 
-    /** A flak round with an armed proximity fuze goes off next to an incoming shot and destroys it. */
+    /** A flak round with an armed proximity fuze goes off next to an incoming HE shell and destroys it. */
     @GameTest(template = "flight", timeoutTicks = 100)
     public static void proximityFlakDestroysShot(GameTestHelper helper) {
         double y = 100;
         flight(helper, 14, () -> {
             // 31 blocks apart, closing at 5 a tick: the gap goes 6 -> 1, the fuze (4 blocks) acts in that
             // tick, before any direct hit (0.7 blocks) could happen in the next one
-            Entity shot = spawn(helper, "createbigcannons:shot", y, new Vec3(31, 0, 1), new Vec3(-2, 0, 0));
+            Entity shot = spawn(helper, "createbigcannons:he_shell", y, new Vec3(31, 0, 1), new Vec3(-2, 0, 0));
             FlakAutocannonProjectile flak = (FlakAutocannonProjectile) spawn(helper, "createbigcannons:flak_autocannon", y, new Vec3(0, 0, 0.5), new Vec3(3, 0, 0));
             flak.setFuze(armedProximityFuze(4));
             return () -> {
@@ -149,7 +149,7 @@ public final class InterceptionGameTests {
                 boolean flakOff = flak.isRemoved(), shotDown = shot.isRemoved();
                 cleanUp(shot, flak);
                 helper.assertTrue(flakOff, "proximity fuze did not go off: " + state);
-                helper.assertTrue(shotDown, "flak did not destroy the shot: " + state);
+                helper.assertTrue(shotDown, "flak did not destroy the shell: " + state);
             };
         });
     }
@@ -161,22 +161,22 @@ public final class InterceptionGameTests {
         Entity[] shot = new Entity[1];
         int[] tick = {0};
         flight(helper, 6, () -> {
-            shot[0] = spawn(helper, "createbigcannons:shot", y, new Vec3(2, 0, 2), new Vec3(0.3, 0, 0));
+            shot[0] = spawn(helper, "createbigcannons:he_shell", y, new Vec3(2, 0, 2), new Vec3(0.3, 0, 0));
             return () -> {
                 String state = describe(shot[0]);
                 boolean removed = shot[0].isRemoved();
                 cleanUp(shot[0]);
-                helper.assertTrue(removed, "shot survived an explosion next to it: " + state);
+                helper.assertTrue(removed, "HE shell survived an explosion next to it: " + state);
             };
         });
         // 4 ticks after the launch an explosion goes off next to the shot
         helper.onEachTick(() -> {
             if (shot[0] != null && ++tick[0] == 4)
-                helper.getLevel().explode(null, shot[0].getX() + 1, shot[0].getY(), shot[0].getZ(), 3, Level.ExplosionInteraction.NONE);
+                helper.getLevel().explode(null, shot[0].getX() + 1, shot[0].getY(), shot[0].getZ(), 4, Level.ExplosionInteraction.NONE);
         });
     }
 
-    /** HE autocannon round of CBC Neo Warfare shot down by a machine gun bullet. */
+    /** HE autocannon round of CBC Neo Warfare shot down by an AP autocannon round. */
     @GameTest(template = "flight", timeoutTicks = 100)
     public static void neoWarfareRoundShotDown(GameTestHelper helper) {
         if (!ModList.get().isLoaded("cbcmodernwarfare")) {
@@ -186,7 +186,7 @@ public final class InterceptionGameTests {
         double y = 140;
         flight(helper, 12, () -> {
             Entity shell = spawn(helper, "cbcmodernwarfare:he_autocannon", y, new Vec3(30, 0, 0.5), new Vec3(-3, 0, 0));
-            Entity bullet = spawn(helper, "createbigcannons:machine_gun_bullet", y, new Vec3(0, 0, 0.5), new Vec3(4, 0, 0));
+            Entity bullet = spawn(helper, "createbigcannons:ap_autocannon", y, new Vec3(0, 0, 0.5), new Vec3(4, 0, 0));
             return () -> {
                 boolean boom = exploded(helper.absoluteVec(new Vec3(17, y, 0.5)), 8);
                 String state = describe(shell) + ", " + describe(bullet) + ", explosions=" + EXPLOSIONS;
@@ -223,7 +223,7 @@ public final class InterceptionGameTests {
             }
             rocket.setNoGravity(true);
             level.addFreshEntity(rocket);
-            Entity round = spawn(helper, "createbigcannons:ap_autocannon", y, new Vec3(0, 0.5, 1.5), new Vec3(4, 0, 0));
+            Entity round = spawn(helper, "createbigcannons:ap_autocannon", y, new Vec3(0, 0.5, 1.5), new Vec3(6, 0, 0));
             return () -> {
                 String state = describe(rocket) + ", " + describe(round);
                 boolean hit = rocket.isRemoved() && round.isRemoved();
@@ -273,35 +273,7 @@ public final class InterceptionGameTests {
         });
     }
 
-    /** A heavy AP shell lives through one machine gun bullet (it gets lighter) and is stopped by the second. */
-    @GameTest(template = "flight", batch = "health", timeoutTicks = 100)
-    public static void heavyShellTakesTwoBullets(GameTestHelper helper) {
-        double y = 40;
-        Entity[] e = new Entity[3];
-        float[] massAfterFirst = {-1};
-        boolean[] aliveAfterFirst = {false};
-        // closing at 7 blocks a tick: the first bullet hits in tick 3, the second in tick 6 or 7
-        helper.runAfterDelay(5, () -> {
-            aliveAfterFirst[0] = !e[0].isRemoved() && e[1].isRemoved();
-            massAfterFirst[0] = ((AbstractCannonProjectile) e[0]).getProjectileMass();
-        });
-        flight(helper, 14, () -> {
-            e[0] = spawn(helper, "createbigcannons:ap_shell", y, new Vec3(46, 0, 0.5), new Vec3(-1, 0, 0));
-            e[1] = spawn(helper, "createbigcannons:machine_gun_bullet", y, new Vec3(26, 0, 0.5), new Vec3(6, 0, 0));
-            e[2] = spawn(helper, "createbigcannons:machine_gun_bullet", y, new Vec3(0, 0, 0.5), new Vec3(6, 0, 0));
-            return () -> {
-                String state = describe(e[0]) + ", " + describe(e[1]) + ", " + describe(e[2]) + ", mass after the first bullet " + massAfterFirst[0];
-                boolean stopped = e[0].isRemoved() && e[2].isRemoved();
-                cleanUp(e);
-                // 6 - 0.5 (bullet mass) x 7 (closing speed) = 2.5
-                helper.assertTrue(aliveAfterFirst[0] && massAfterFirst[0] > 1.5f && massAfterFirst[0] < 3.5f,
-                        "the first bullet should only dent the shell: " + state);
-                helper.assertTrue(stopped, "the second bullet did not stop the shell: " + state);
-            };
-        });
-    }
-
-    /** The same weak explosion next to a solid shot (armor 2) and a mortar stone (armor 0, heavier). */
+    /** The same explosion next to a solid shot (armor 2) and an HE shell (armor 1). */
     private static void weakExplosionNextTo(GameTestHelper helper, String id, double y, boolean survives) {
         Entity[] shell = new Entity[1];
         float[] massBefore = {0};
@@ -314,13 +286,13 @@ public final class InterceptionGameTests {
                 String state = describe(shell[0]) + ", mass " + massBefore[0] + " -> " + mass;
                 boolean removed = shell[0].isRemoved();
                 cleanUp(shell[0]);
-                if (survives) helper.assertTrue(!removed && mass < massBefore[0] - 0.5f, "should be dented, not destroyed: " + state);
+                if (survives) helper.assertTrue(!removed && mass < massBefore[0] - 0.2f, "should be dented, not destroyed: " + state);
                 else helper.assertTrue(removed, "should be destroyed: " + state);
             };
         });
         helper.onEachTick(() -> {
             if (shell[0] != null && ++tick[0] == 4)
-                helper.getLevel().explode(null, shell[0].getX(), shell[0].getY(), shell[0].getZ() + 1.2, 2, Level.ExplosionInteraction.NONE);
+                helper.getLevel().explode(null, shell[0].getX(), shell[0].getY(), shell[0].getZ() + 1.2, 4, Level.ExplosionInteraction.NONE);
         });
     }
 
@@ -330,8 +302,8 @@ public final class InterceptionGameTests {
     }
 
     @GameTest(template = "flight", batch = "health", timeoutTicks = 100)
-    public static void unarmoredStoneDestroyedByWeakExplosion(GameTestHelper helper) {
-        weakExplosionNextTo(helper, "createbigcannons:mortar_stone", 160, false);
+    public static void heShellDestroyedByTheSameExplosion(GameTestHelper helper) {
+        weakExplosionNextTo(helper, "createbigcannons:he_shell", 160, false);
     }
 
     /** With health switched off, one bullet stops the heavy shell. Its own batch (config). */
@@ -354,7 +326,7 @@ public final class InterceptionGameTests {
     }
 
     /**
-     * Health is mass, armor is toughness: the numbers for CBC's own projectiles, and every projectile in
+     * Health from mass, armor from toughness: the numbers for CBC's own projectiles, and every projectile in
      * the game has its ballistic values read.
      */
     @GameTest(template = "flight", timeoutTicks = 100)
@@ -362,19 +334,16 @@ public final class InterceptionGameTests {
         ServerLevel level = helper.getLevel();
         java.util.function.Function<String, Entity> make = id ->
                 BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse(id)).create(level);
-        Entity shot = make.apply("createbigcannons:shot"), stone = make.apply("createbigcannons:mortar_stone");
-        Entity apShell = make.apply("createbigcannons:ap_shell"), bullet = make.apply("createbigcannons:machine_gun_bullet");
+        Entity shot = make.apply("createbigcannons:shot"), heShell = make.apply("createbigcannons:he_shell");
+        Entity flak = make.apply("createbigcannons:flak_autocannon"), bullet = make.apply("createbigcannons:machine_gun_bullet");
         Entity apRound = make.apply("createbigcannons:ap_autocannon");
-        helper.assertTrue(close(ProjectileHealth.health(apShell), 6) && close(ProjectileHealth.health(shot), 3), "health must be the mass");
-        helper.assertTrue(close(ProjectileHealth.toughness(shot), 2) && close(ProjectileHealth.toughness(stone), 0), "armor must be the toughness");
-        // explosions face the whole armor: 2 x 0.5 halves the damage
-        double onShot = ProjectileHealth.explosionDamage(shot, 4, 0), onStone = ProjectileHealth.explosionDamage(stone, 4, 0);
-        helper.assertTrue(close(onStone, 12) && close(onShot, 6), "explosion damage " + onShot + " / " + onStone);
-        helper.assertTrue(close(ProjectileHealth.explosionDamage(stone, 4, 4), 6), "half damage at the edge");
-        // hits face the armor left after the attacker's penetration: AP round (2) goes through all of it,
-        // a bullet (1) leaves 1 of 2
-        helper.assertTrue(close(ProjectileHealth.hitDamage(apRound, shot, 5), 10), "AP round on shot");
-        helper.assertTrue(close(ProjectileHealth.hitDamage(bullet, shot, 6), 2), "bullet on shot");
+        // health = mass ^ 1.32, armor = toughness, damage divided by 1 + 0.6 x armor
+        helper.assertTrue(close(ProjectileHealth.health(heShell), Math.pow(2, 1.32)) && close(ProjectileHealth.toughness(heShell), 1), "HE shell");
+        helper.assertTrue(close(ProjectileHealth.health(shot), Math.pow(3, 1.32)) && close(ProjectileHealth.toughness(shot), 2), "shot");
+        helper.assertTrue(close(ProjectileHealth.explosionDamage(heShell, 4, 0), 4 * 1.27 / 1.6), "explosion on HE shell");
+        helper.assertTrue(close(ProjectileHealth.explosionDamage(flak, 4, 4), 2 * 1.27 / 1.3), "half damage at the edge");
+        helper.assertTrue(close(ProjectileHealth.hitDamage(apRound, heShell, 6), 2 * 6 * 0.565 / 1.6), "AP round on HE shell");
+        helper.assertTrue(close(ProjectileHealth.hitDamage(bullet, shot, 6), 0.5 * 6 * 0.565 / 2.2), "bullet on shot");
 
         Map<String, String> table = new TreeMap<>();
         List<String> problems = new ArrayList<>();

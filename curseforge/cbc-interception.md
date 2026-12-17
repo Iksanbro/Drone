@@ -15,10 +15,10 @@
 - The projectile that hits takes damage too — and explodes if it is explosive and the hit was enough.
 
 ### ❤️ Health and armor
-- Every projectile has **health = its mass** and **armor = its toughness** — the values every CBC projectile (and every addon's) already has.
+- Every projectile has **health from its mass** and **armor = its toughness** — the values every CBC projectile (and every addon's) already has. Heavy shells get more health per unit of mass.
 - A hit takes mass away: a **heavy AP shell can survive a machine gun bullet**, a light HE shell cannot. Sparks show a hit the shell lived through.
-- **Armor** cuts damage: against a hit, the armor left after the attacker's penetration counts; against an explosion, all of it. An unarmored mortar stone is torn apart by a blast that only dents a solid shot.
-- Damage: hit = attacker's mass × closing speed, fragment = fragment mass × closing speed, explosion = its power × 3 (half at the edge). All of it is configurable — or switch health off to make any hit fatal again.
+- **Armor** cuts the damage of hits and explosions alike.
+- Out of the box: an HE shell goes down to one AP autocannon round or one HE round blast; a solid shot takes 2 hits or 3 blasts, an AP shell 3 or 4, an AP shot 4 or 6. All of it is configurable — or switch health off to make any hit fatal again.
 
 ### 🛡️ Ways to stop a shell
 - **Direct hit** — autocannon fire against incoming shells.
@@ -60,7 +60,7 @@ Server-side: clients do not need the mod.
 - `extraHitRadius` — how close two projectiles must pass to hit (default 0.5 blocks)
 - `fragmentsHitProjectiles`, `explosionsHitProjectiles`, `proximityFuzesReactToProjectiles`
 - `projectilesHaveHealth` — health and armor (off: any hit sets a projectile off)
-- `healthPerMass`, `hitDamage`, `fragmentDamage`, `explosionDamage`, `armorStrength` — how much damage things deal and how much armor stops
+- `healthPerMass`, `healthMassExponent`, `hitDamage`, `fragmentDamage`, `explosionDamage`, `armorStrength`, `penetrationAgainstArmor` — how much health shells have, how much damage things deal and how much armor stops
 - `otherProjectileMass`, `otherProjectileToughness` — for rockets of other mods that have no values of their own
 
 ## ⚠️ Known issues

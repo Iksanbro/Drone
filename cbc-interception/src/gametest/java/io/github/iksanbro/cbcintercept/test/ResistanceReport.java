@@ -21,7 +21,7 @@ import rbasamoyai.createbigcannons.munitions.AbstractCannonProjectile;
 import rbasamoyai.createbigcannons.munitions.autocannon.AbstractAutocannonProjectile;
 
 /**
- * Not a check but a measurement: how many AP autocannon rounds, and how many HE autocannon rounds
+ * A measurement and a check: how many AP autocannon rounds, and how many HE autocannon rounds
  * exploding next to it, every Create Big Cannons projectile takes. Each target hangs in the air (it
  * drifts slowly), shots come one at a time; the log gets one "[report]" line per target.
  */
@@ -33,6 +33,20 @@ public final class ResistanceReport {
     /** Distance from the target's centre to the explosion. */
     static final double BLAST_DISTANCE = 1.5;
     static final int MAX_SHOTS = 60, INTERVAL = 5;
+
+    /**
+     * Hits / blasts each CBC projectile must take: asked for, and what the default coefficients give
+     * (no one set of coefficients gives all of it: the AP shell takes 4 blasts, not 5). The traffic
+     * cone is left out: it takes more than {@link #MAX_SHOTS}.
+     */
+    static final java.util.Map<String, int[]> EXPECTED = java.util.Map.ofEntries(
+            java.util.Map.entry("he_shell", new int[] {1, 1}), java.util.Map.entry("shrapnel_shell", new int[] {1, 1}),
+            java.util.Map.entry("smoke_shell", new int[] {1, 1}), java.util.Map.entry("fluid_shell", new int[] {1, 1}),
+            java.util.Map.entry("drop_mortar_shell", new int[] {1, 1}), java.util.Map.entry("shot", new int[] {2, 3}),
+            java.util.Map.entry("ap_shell", new int[] {3, 4}), java.util.Map.entry("ap_shot", new int[] {4, 6}),
+            java.util.Map.entry("mortar_stone", new int[] {1, 2}),
+            java.util.Map.entry("ap_autocannon", new int[] {1, 1}), java.util.Map.entry("flak_autocannon", new int[] {1, 1}),
+            java.util.Map.entry("machine_gun_bullet", new int[] {1, 1}));
 
     private static List<String> targets(ServerLevel level) {
         List<String> ids = new ArrayList<>();
@@ -102,19 +116,25 @@ public final class ResistanceReport {
                 shot.fire(level, t);
             }
             if (!done) return;
+            List<String> wrong = new ArrayList<>();
             for (int i = 0; i < n; i++) {
+                int[] expected = EXPECTED.get(ResourceLocation.parse(ids.get(i)).getPath());
+                if (expected != null && (kind.equals("AP") || what.equals("cbcmodernwarfare:he_autocannon"))
+                        && !String.valueOf(expected[kind.equals("AP") ? 0 : 1]).equals(result[i]))
+                    wrong.add(ids.get(i) + " took " + result[i] + ", expected " + expected[kind.equals("AP") ? 0 : 1]);
                 Entity probe = create(level, ids.get(i));
                 CBCInterception.LOGGER.info("[report] {} | {} | {} | health {} | armor {} | shots {} | health after each {}",
                         kind, what, ids.get(i), String.format(Locale.ROOT, "%.2f", mass0[i]),
                         String.format(Locale.ROOT, "%.2f", ProjectileHealth.toughness(probe)), result[i], masses.get(i));
                 if (!targets[i].isRemoved()) targets[i].discard();
             }
+            helper.assertTrue(wrong.isEmpty(), kind + " " + what + ": " + wrong);
             helper.succeed();
         });
     }
 
     /** AP autocannon rounds flying straight into the target. */
-    @GameTest(template = "flight", batch = "report_ap", timeoutTicks = 600, required = false)
+    @GameTest(template = "flight", batch = "report_ap", timeoutTicks = 600)
     public static void reportApRounds(GameTestHelper helper) {
         measure(helper, "AP", "createbigcannons:ap_autocannon", (level, t) -> {
             Entity round = create(level, "createbigcannons:ap_autocannon");
@@ -144,7 +164,7 @@ public final class ResistanceReport {
         });
     }
 
-    @GameTest(template = "flight", batch = "report_he_nw", timeoutTicks = 600, required = false)
+    @GameTest(template = "flight", batch = "report_he_nw", timeoutTicks = 600)
     public static void reportNeoWarfareHe(GameTestHelper helper) {
         reportHe(helper, "cbcmodernwarfare:he_autocannon");
     }

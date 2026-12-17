@@ -15,12 +15,12 @@ import rbasamoyai.ritchiesprojectilelib.projectile_burst.ProjectileBurst;
  * (its own and those of the addons).
  *
  * <ul>
- * <li><b>Health</b> is the projectile's mass ({@code durability_mass}) times
- * {@link Config#HEALTH_PER_MASS}. Damage takes mass away, the way CBC itself does when a projectile
+ * <li><b>Health</b> comes from the projectile's mass ({@code durability_mass}):
+ * {@link Config#HEALTH_PER_MASS} x mass ^ {@link Config#HEALTH_EXPONENT}. Damage takes mass away, the way CBC itself does when a projectile
  * goes through blocks or hits a mob: a battered shell is lighter and penetrates less. When no health
  * is left, the projectile goes off or breaks apart.</li>
- * <li><b>Armor</b> is the projectile's {@code toughness}. A hit faces the armor left after the
- * attacker's {@code penetration}; an explosion faces the whole armor. Damage is divided by
+ * <li><b>Armor</b> is the projectile's {@code toughness}. Against a hit, the attacker's
+ * {@code penetration} times {@link Config#PENETRATION} is taken off it. Damage is divided by
  * {@code 1 + armor * }{@link Config#ARMOR_STRENGTH}.</li>
  * </ul>
  *
@@ -47,15 +47,24 @@ public final class ProjectileHealth {
         return Config.OTHER_MASS.get().floatValue();
     }
 
+    /** Health of a projectile of this mass. */
+    public static float healthOfMass(double mass) {
+        return (float) (Config.HEALTH_PER_MASS.get() * Math.pow(Math.max(0, mass), Config.HEALTH_EXPONENT.get()));
+    }
+
+    /** Mass that has this much health. */
+    static float massOfHealth(double health) {
+        return (float) Math.pow(Math.max(0, health) / Config.HEALTH_PER_MASS.get(), 1 / Config.HEALTH_EXPONENT.get());
+    }
+
     /** Health left. */
     public static float health(Entity e) {
-        float perMass = Config.HEALTH_PER_MASS.get().floatValue();
-        if (e instanceof AbstractCannonProjectile p) return Math.max(0, p.getProjectileMass()) * perMass;
+        if (e instanceof AbstractCannonProjectile p) return healthOfMass(p.getProjectileMass());
         Float taken;
         synchronized (DAMAGE_TAKEN) {
             taken = DAMAGE_TAKEN.get(e);
         }
-        return Math.max(0, Config.OTHER_MASS.get().floatValue() * perMass - (taken == null ? 0 : taken));
+        return Math.max(0, healthOfMass(Config.OTHER_MASS.get()) - (taken == null ? 0 : taken));
     }
 
     /** Armor: the projectile's toughness. */
@@ -76,14 +85,15 @@ public final class ProjectileHealth {
 
     /** Damage {@code target} takes when {@code attacker} hits it at {@code speed} blocks per tick. */
     public static double hitDamage(Entity attacker, Entity target, double speed) {
-        return mass(attacker) * speed * Config.HIT_DAMAGE.get() * armorFactor(toughness(target) - penetration(attacker));
+        return mass(attacker) * speed * Config.HIT_DAMAGE.get()
+                * armorFactor(toughness(target) - penetration(attacker) * Config.PENETRATION.get());
     }
 
     /** Damage {@code target} takes from one fragment of {@code burst} hitting it at {@code speed} blocks per tick. */
     public static double fragmentDamage(ProjectileBurst burst, Entity target, double speed) {
         BallisticPropertiesComponent fragment = fragments(burst);
         return Math.max(0, fragment.durabilityMass()) * speed * Config.FRAGMENT_DAMAGE.get()
-                * armorFactor(toughness(target) - Math.max(0, fragment.penetration()));
+                * armorFactor(toughness(target) - Math.max(0, fragment.penetration()) * Config.PENETRATION.get());
     }
 
     /**
@@ -103,7 +113,7 @@ public final class ProjectileHealth {
         if (amount <= 0) return false;
         if (amount >= health(e) - 1e-4) return true;
         if (e instanceof AbstractCannonProjectile p) {
-            p.setProjectileMass((float) (p.getProjectileMass() - amount / Config.HEALTH_PER_MASS.get()));
+            p.setProjectileMass(massOfHealth(health(e) - amount));
         } else {
             synchronized (DAMAGE_TAKEN) {
                 DAMAGE_TAKEN.merge(e, (float) amount, Float::sum);
