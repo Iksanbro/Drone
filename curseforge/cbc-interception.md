@@ -12,7 +12,13 @@
   - HE, shrapnel, smoke, fluid and cluster shells, HE rounds and armed rockets **explode in mid-air**;
   - rockets of CBC Enchanced Shells release and detonate their warhead;
   - solid shot, AP shells and rounds, bullets and unarmed rockets **break apart**.
-- The projectile that hits is used up too — and explodes if it is explosive itself.
+- The projectile that hits takes damage too — and explodes if it is explosive and the hit was enough.
+
+### ❤️ Health and armor
+- Every projectile has **health = its mass** and **armor = its toughness** — the values every CBC projectile (and every addon's) already has.
+- A hit takes mass away: a **heavy AP shell can survive a machine gun bullet**, a light HE shell cannot. Sparks show a hit the shell lived through.
+- **Armor** cuts damage: against a hit, the armor left after the attacker's penetration counts; against an explosion, all of it. An unarmored mortar stone is torn apart by a blast that only dents a solid shot.
+- Damage: hit = attacker's mass × closing speed, fragment = fragment mass × closing speed, explosion = its power × 3 (half at the edge). All of it is configurable — or switch health off to make any hit fatal again.
 
 ### 🛡️ Ways to stop a shell
 - **Direct hit** — autocannon fire against incoming shells.
@@ -53,10 +59,14 @@ Server-side: clients do not need the mod.
 - `projectilesCollide` — the whole mod
 - `extraHitRadius` — how close two projectiles must pass to hit (default 0.5 blocks)
 - `fragmentsHitProjectiles`, `explosionsHitProjectiles`, `proximityFuzesReactToProjectiles`
+- `projectilesHaveHealth` — health and armor (off: any hit sets a projectile off)
+- `healthPerMass`, `hitDamage`, `fragmentDamage`, `explosionDamage`, `armorStrength` — how much damage things deal and how much armor stops
+- `otherProjectileMass`, `otherProjectileToughness` — for rockets of other mods that have no values of their own
 
 ## ⚠️ Known issues
 - A **mortar stone** breaks apart instead of exploding when shot down.
 - Fragments fly at random: flak that bursts far from the target can miss.
+- Very tough shells of CBC Enchanced Shells (bunker busters, Mk.IV–V shot, toughness 40–130) are nearly impossible to shoot down; lower `armorStrength` if that is too much.
 - If an addon's projectile cannot explode (for example an addon built for another CBC version), it breaks apart instead.
 
 ---

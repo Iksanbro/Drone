@@ -102,6 +102,13 @@ public final class Detonation {
         if (!projectile.isRemoved()) projectile.discard();
     }
 
+    /** A hit the projectile lived through: sparks and a clang. */
+    public static void scratch(ServerLevel level, Vec3 at) {
+        level.sendParticles(ParticleTypes.CRIT, at.x, at.y, at.z, 8, 0.15, 0.15, 0.15, 0.3);
+        level.sendParticles(ParticleTypes.SMOKE, at.x, at.y, at.z, 2, 0.05, 0.05, 0.05, 0.01);
+        level.playSound(null, at.x, at.y, at.z, SoundEvents.ANVIL_LAND, SoundSource.NEUTRAL, 0.7f, 2.0f);
+    }
+
     private static void breakApart(ServerLevel level, Entity projectile, Vec3 at) {
         ParticleOptions particle = projectile instanceof AbstractBigCannonProjectile shell && !shell.getRenderedBlockState().isAir()
                 ? new BlockParticleOption(ParticleTypes.BLOCK, shell.getRenderedBlockState())

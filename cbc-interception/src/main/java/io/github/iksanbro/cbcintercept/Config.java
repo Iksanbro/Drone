@@ -31,5 +31,42 @@ public final class Config {
                     "detonation distance (Create Big Cannons only reacts to living things and vehicles).")
             .define("proximityFuzesReactToProjectiles", true);
 
+    public static final ModConfigSpec.BooleanValue HEALTH = BUILDER
+            .comment("Projectiles have health and armor. Health is the projectile's mass (durability_mass of",
+                    "Create Big Cannons), armor is its toughness. Hits take health away and the projectile gets",
+                    "lighter; it goes off or breaks apart when no health is left.",
+                    "false = any hit, fragment or explosion sets a projectile off at once.")
+            .define("projectilesHaveHealth", true);
+
+    public static final ModConfigSpec.DoubleValue HEALTH_PER_MASS = BUILDER
+            .comment("Health per unit of mass.")
+            .defineInRange("healthPerMass", 1.0, 0.01, 1000.0);
+
+    public static final ModConfigSpec.DoubleValue HIT_DAMAGE = BUILDER
+            .comment("Damage of a direct hit: mass of the hitting projectile x closing speed (blocks per tick) x this.")
+            .defineInRange("hitDamage", 1.0, 0.0, 1000.0);
+
+    public static final ModConfigSpec.DoubleValue FRAGMENT_DAMAGE = BUILDER
+            .comment("Damage of a fragment: its mass x closing speed (blocks per tick) x this.")
+            .defineInRange("fragmentDamage", 1.0, 0.0, 1000.0);
+
+    public static final ModConfigSpec.DoubleValue EXPLOSION_DAMAGE = BUILDER
+            .comment("Damage of an explosion: its power x this at the centre, half as much at the edge.")
+            .defineInRange("explosionDamage", 3.0, 0.0, 1000.0);
+
+    public static final ModConfigSpec.DoubleValue ARMOR_STRENGTH = BUILDER
+            .comment("Damage is divided by (1 + armor x this). Against a hit, armor is the toughness minus the",
+                    "penetration of whatever hit; against an explosion, the whole toughness.",
+                    "0.5 = armor 2 halves the damage; 0 = armor does nothing.")
+            .defineInRange("armorStrength", 0.5, 0.0, 100.0);
+
+    public static final ModConfigSpec.DoubleValue OTHER_MASS = BUILDER
+            .comment("Mass of projectiles that have none of their own (rockets and missiles of other mods).")
+            .defineInRange("otherProjectileMass", 4.0, 0.01, 1000.0);
+
+    public static final ModConfigSpec.DoubleValue OTHER_TOUGHNESS = BUILDER
+            .comment("Toughness (armor) of projectiles that have none of their own.")
+            .defineInRange("otherProjectileToughness", 1.0, 0.0, 1000.0);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 }

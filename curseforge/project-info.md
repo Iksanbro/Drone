@@ -39,9 +39,9 @@ Ritchie's Projectile Library (`ritchies-projectile-library`, 1279407) is needed 
 | License | MIT License |
 | Game version / loader | Minecraft 1.21.1, NeoForge |
 | Environment | Server (clients do not need it; in singleplayer install it in the game) |
-| File | `cbc-interception-1.21.1-1.0-release.jar` |
-| File display name | CBC Interception 1.0 Release |
-| Release type | Release |
+| File | `cbc-interception-1.21.1-1.1-test.jar` |
+| File display name | CBC Interception 1.1 Test |
+| Release type | Beta (test version) |
 
 ### Dependencies
 
