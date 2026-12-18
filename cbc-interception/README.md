@@ -91,7 +91,7 @@
 
 ```bash
 cd cbc-interception
-./gradlew build    # build/libs/cbc-interception-1.21.1-1.1-test.jar
+./gradlew build    # build/libs/cbc-interception-1.21.1-1.1-release.jar
 ```
 
 ### Тесты
@@ -131,6 +131,6 @@ cd cbc-interception
 
 MIT, см. [LICENSE](LICENSE) (он же лежит внутри jar). Там же раздел о сторонних частях. На CurseForge выбирать **MIT License**.
 
-Версия **1.1 Test** (`1.1-test`): файл `cbc-interception-1.21.1-1.1-test.jar`, тестовая версия со здоровьем и бронёй снарядов. Предыдущая — 1.0 Release. Иконка — `src/main/resources/icon.png` (рисует `mod-icons/draw_icons.py` в корне репозитория).
+Версия **1.1 Release** (`1.1-release`): файл `cbc-interception-1.21.1-1.1-release.jar`, на CurseForge — «CBC Interception 1.1 Release». Что изменилось — в [CHANGELOG.md](CHANGELOG.md).
 
-Если уже ставил раннюю сборку 1.1 Test, удали `config/cbcintercept-server.toml` (или `serverconfig` мира): там остались старые коэффициенты урона, и новые значения по умолчанию не применятся.
+Если ставил раннюю сборку 1.1 Test, удали `config/cbcintercept-server.toml` (или `serverconfig` мира): там остались старые коэффициенты урона, и новые значения по умолчанию не применятся.

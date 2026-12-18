@@ -1,4 +1,4 @@
-# Живучесть снарядов Create Big Cannons (CBC Interception 1.1 Test)
+# Живучесть снарядов Create Big Cannons (CBC Interception 1.1)
 
 Замер в игре (тест `ResistanceReport`, настройки по умолчанию: `healthMassExponent` 1.32, `hitDamage` 0.565, `explosionDamage` 1.27, `armorStrength` 0.6). Цель висит в воздухе, по ней по одному стреляют, пока она не будет уничтожена.
 
